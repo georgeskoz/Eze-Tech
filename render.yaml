@@ -2,16 +2,16 @@
 # Secrets (sync: false) are typed into Render's own screen when the Blueprint is created; they never go in git or chat.
 # Region ohio is next to the Supabase database (us-east-2).
 services:
-  # The API the apps and the admin talk to. Always on (starter plan) so payments, webhooks and the retry sweep keep running.
+  # The API the apps and the admin talk to. Always on (smallest paid plan, 0.5 CPU / 512 MB) so payments, webhooks and the retry sweep keep running.
   - type: web
     name: eze-api
     runtime: node
-    plan: starter
+    plan: 0.5c-512mb
     region: ohio
     buildCommand: pnpm install --frozen-lockfile && pnpm turbo run build --filter=@eze/api...
     startCommand: node apps/api/dist/main.js
     healthCheckPath: /health
-    autoDeploy: true
+    autoDeployTrigger: commit
     buildFilter:
       paths: [apps/api/**, packages/**, pnpm-lock.yaml, render.yaml]
     envVars:
@@ -38,11 +38,11 @@ services:
   - type: worker
     name: eze-dispatch
     runtime: node
-    plan: starter
+    plan: 0.5c-512mb
     region: ohio
     buildCommand: pnpm install --frozen-lockfile && pnpm turbo run build --filter=@eze/dispatch-worker...
     startCommand: node apps/dispatch-worker/dist/main.js
-    autoDeploy: true
+    autoDeployTrigger: commit
     buildFilter:
       paths: [apps/dispatch-worker/**, packages/**, pnpm-lock.yaml, render.yaml]
     envVars:
@@ -61,7 +61,7 @@ services:
     region: ohio
     buildCommand: pnpm install --frozen-lockfile && pnpm turbo run build --filter=@eze/admin...
     startCommand: pnpm --filter @eze/admin start
-    autoDeploy: true
+    autoDeployTrigger: commit
     buildFilter:
       paths: [apps/admin/**, packages/**, pnpm-lock.yaml, render.yaml]
     envVars:
