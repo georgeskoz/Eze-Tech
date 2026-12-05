@@ -1,0 +1,143 @@
+-- End-to-end dispatch checks. Run by run-local.sh against a fresh database.
+\set ON_ERROR_STOP on
+set client_min_messages = warning;
+set search_path = public, extensions;
+
+-- People: one customer, three techs near downtown, one far away.
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-00000000c001', 'cust@test', '{"role":"customer","full_name":"Casey Customer"}'),
+  ('00000000-0000-0000-0000-00000000a001', 'alex@test', '{"role":"technician","full_name":"Alex Near"}'),
+  ('00000000-0000-0000-0000-00000000a002', 'bo@test', '{"role":"technician","full_name":"Bo Mid"}'),
+  ('00000000-0000-0000-0000-00000000a003', 'cy@test', '{"role":"technician","full_name":"Cy Unskilled"}'),
+  ('00000000-0000-0000-0000-00000000a004', 'di@test', '{"role":"technician","full_name":"Di Far"}'),
+  ('00000000-0000-0000-0000-00000000e001', 'evil@test', '{"role":"admin","full_name":"Sneaky"}');
+
+do $$ begin
+  assert (select role from public.profiles where id = '00000000-0000-0000-0000-00000000e001') = 'customer',
+    'sign-up metadata must never create an admin';
+  assert (select count(*) from public.technicians) = 4, 'technician rows created on sign-up';
+end $$;
+
+update public.technicians set status = 'approved', is_online = true, last_location_at = now(),
+  last_location = case id
+    when '00000000-0000-0000-0000-00000000a001' then 'SRID=4326;POINT(-73.5670 45.5020)'::geography
+    when '00000000-0000-0000-0000-00000000a002' then 'SRID=4326;POINT(-73.6000 45.5200)'::geography
+    when '00000000-0000-0000-0000-00000000a003' then 'SRID=4326;POINT(-73.5680 45.5025)'::geography
+    when '00000000-0000-0000-0000-00000000a004' then 'SRID=4326;POINT(-72.5000 46.3000)'::geography
+  end;
+
+insert into public.technician_skills (technician_id, skill_id, proficiency)
+select t, s.id, 3 from unnest(array['00000000-0000-0000-0000-00000000a001','00000000-0000-0000-0000-00000000a002','00000000-0000-0000-0000-00000000a004']::uuid[]) t
+cross join public.skills s where s.slug in ('wifi-setup', 'router-config');
+
+-- Job
+insert into public.jobs (id, customer_id, title, required_skill_ids, location, status)
+select '00000000-0000-0000-0000-000000000b01'::uuid, '00000000-0000-0000-0000-00000000c001', 'Wi-Fi keeps dropping',
+       array(select id from public.skills where slug in ('wifi-setup', 'router-config')),
+       'SRID=4326;POINT(-73.5674 45.5019)'::geography, 'draft';
+
+do $$
+declare
+  v_job uuid := '00000000-0000-0000-0000-000000000b01';
+  v_alex uuid := '00000000-0000-0000-0000-00000000a001';
+  v_bo uuid := '00000000-0000-0000-0000-00000000a002';
+  v_cy uuid := '00000000-0000-0000-0000-00000000a003';
+  v_offer public.job_offers;
+  v_offer2 public.job_offers;
+  v_ids uuid[];
+  v_ok boolean;
+begin
+  -- invalid transition is rejected
+  begin
+    update public.jobs set status = 'completed' where id = v_job;
+    assert false, 'draft -> completed should fail';
+  exception when check_violation then null;
+  end;
+
+  update public.jobs set status = 'searching' where id = v_job;
+
+  -- nearby search: far tech excluded by radius; unskilled tech included with skill_fit 0 (TS filter drops it)
+  select array_agg(technician_id order by distance_m) into v_ids from public.find_candidate_technicians(v_job, 25, 10);
+  assert v_ids = array[v_alex, v_cy, v_bo], format('unexpected candidates %s', v_ids);
+  assert (select skill_fit from public.find_candidate_technicians(v_job) where technician_id = v_alex) = 1, 'alex full fit';
+  assert (select skill_fit from public.find_candidate_technicians(v_job) where technician_id = v_cy) = 0, 'cy no fit';
+
+  -- ring Alex
+  v_offer := public.create_job_offer(v_job, v_alex, 30);
+  assert v_offer.id is not null, 'offer created';
+  assert (select status from public.jobs where id = v_job) = 'offered', 'job offered';
+  -- cannot ring a second tech at the same time
+  v_offer2 := public.create_job_offer(v_job, v_bo, 30);
+  assert v_offer2.id is null, 'only one live ring per job';
+
+  -- Alex declines -> back to searching, and Alex is no longer a candidate
+  perform set_config('request.jwt.claim.sub', v_bo::text, true);
+  begin
+    perform public.decline_job_offer(v_offer.id, v_alex);
+    assert false, 'another tech must not answer for Alex';
+  exception when insufficient_privilege then null;
+  end;
+  perform set_config('request.jwt.claim.sub', '', true);
+  assert public.decline_job_offer(v_offer.id, v_alex, 'too far'), 'decline ok';
+  assert (select status from public.jobs where id = v_job) = 'searching', 'back to searching after decline';
+  assert not exists (select 1 from public.find_candidate_technicians(v_job) where technician_id = v_alex), 'alex excluded after decline';
+
+  -- ring Bo, let it expire
+  v_offer := public.create_job_offer(v_job, v_bo, 30);
+  update public.job_offers set expires_at = now() - interval '1 second' where id = v_offer.id;
+  assert not public.accept_job_offer(v_offer.id, v_bo), 'expired offer cannot be accepted';
+  assert (select array_agg(x) from public.expire_job_offers() x) = array[v_job], 'expiry reopens job';
+  assert (select status from public.job_offers where id = v_offer.id) = 'expired', 'offer expired';
+  assert (select offers_expired from public.technicians where id = v_bo) = 1, 'expired counter';
+
+  -- ring Cy (pretend customer picked them) and accept
+  v_offer := public.create_job_offer(v_job, v_cy, 30);
+  assert public.accept_job_offer(v_offer.id, v_cy), 'accept ok';
+  assert not public.accept_job_offer(v_offer.id, v_cy), 'second accept is a no-op';
+  assert (select assigned_technician_id from public.jobs where id = v_job) = v_cy, 'assigned';
+  assert (select status from public.jobs where id = v_job) = 'accepted', 'accepted';
+  assert (select count(*) from public.job_status_history where job_id = v_job) = 8,
+    format('history rows %s', (select count(*) from public.job_status_history where job_id = v_job));
+
+  -- busy tech is not a candidate for a new job
+  insert into public.jobs (id, customer_id, title, location, status)
+  values ('00000000-0000-0000-0000-000000000b02', '00000000-0000-0000-0000-00000000c001', 'Printer offline',
+          'SRID=4326;POINT(-73.5674 45.5019)'::geography, 'searching');
+  assert not exists (select 1 from public.find_candidate_technicians('00000000-0000-0000-0000-000000000b02') where technician_id = v_cy),
+    'busy tech excluded';
+
+  -- Cancelling withdraws the live ring
+  v_offer := public.create_job_offer('00000000-0000-0000-0000-000000000b02', v_alex, 30);
+  update public.jobs set status = 'cancelled' where id = '00000000-0000-0000-0000-000000000b02';
+  assert (select status from public.job_offers where id = v_offer.id) = 'withdrawn', 'ring withdrawn on cancel';
+
+  -- finish job 1 and review -> rating
+  update public.jobs set status = 'en_route' where id = v_job;
+  update public.jobs set status = 'arrived' where id = v_job;
+  update public.jobs set status = 'in_progress' where id = v_job;
+  update public.jobs set status = 'pending_completion' where id = v_job;
+  update public.jobs set status = 'completed' where id = v_job;
+  assert (select jobs_completed from public.technicians where id = v_cy) = 1, 'completed counter';
+  insert into public.reviews (job_id, customer_id, technician_id, rating) values (v_job, '00000000-0000-0000-0000-00000000c001', v_cy, 5);
+  assert (select rating_avg from public.technicians where id = v_cy) = 5.00, 'rating updated';
+end $$;
+
+-- RLS: a customer sees their own jobs only, and cannot promote themselves
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000a002', false);
+do $$ begin
+  assert (select count(*) from public.jobs) = 0, 'Bo (not involved anymore) sees no jobs';
+  assert (select count(*) from public.public_technician_cards) = 4, 'public cards visible';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000c001', false);
+do $$ begin
+  assert (select count(*) from public.jobs) = 2, 'customer sees own jobs';
+  begin
+    update public.profiles set role = 'admin' where id = auth.uid();
+    assert false, 'role escalation must fail';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
+\echo 'ALL DISPATCH TESTS PASSED'

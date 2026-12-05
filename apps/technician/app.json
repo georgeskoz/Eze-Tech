@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Eze Tech Pro",
+    "slug": "eze-tech-pro",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "eze-tech-pro",
+    "userInterfaceStyle": "light",
+    "ios": { "bundleIdentifier": "net.ezetech.pro", "supportsTablet": false },
+    "android": { "package": "net.ezetech.pro" },
+    "plugins": ["expo-router", ["expo-location", { "isAndroidBackgroundLocationEnabled": true, "locationWhenInUsePermission": "Eze Tech Pro uses your location to send you nearby jobs." }]],
+    "experiments": { "typedRoutes": true }
+  }
+}

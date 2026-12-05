@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Eze Tech",
+    "slug": "eze-tech",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "eze-tech",
+    "userInterfaceStyle": "light",
+    "ios": { "bundleIdentifier": "net.ezetech.customer", "supportsTablet": false },
+    "android": { "package": "net.ezetech.customer" },
+    "plugins": ["expo-router"],
+    "experiments": { "typedRoutes": true }
+  }
+}
