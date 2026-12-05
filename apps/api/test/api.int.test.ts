@@ -452,4 +452,70 @@ describe.skipIf(!url)('API', () => {
     await request(s).post(`/admin/customers/${ids.other}/block`).set(await auth('admin')).send({ blocked: false }).expect(201);
     expect((await sql`select count(*)::int as n from audit_log where entity = 'customer' and entity_id = ${ids.other}`)[0]!.n).toBe(2);
   });
+
+  it('report a problem after a job; admin decides and records a refund', async () => {
+    const s = app.getHttpServer();
+    const [{ id: jobId }] = await sql<{ id: string }[]>`
+      insert into jobs (customer_id, title, location, status, match_mode, assigned_technician_id, price_cents, currency)
+      values (${ids.customer}, 'Dispute test laptop', 'SRID=4326;POINT(-73.5674 45.5019)'::geography, 'in_progress', 'customer_pick', ${ids.tech}, 9900, 'cad')
+      returning id`;
+    const report = { reason: 'not_fixed', details: 'The laptop still does not start after the visit.' };
+    // only once the job has ended, only the people on the job, with enough detail
+    await request(s).post(`/jobs/${jobId}/disputes`).set(await auth('customer')).send(report).expect(409);
+    await sql`update jobs set status = 'pending_completion' where id = ${jobId}`;
+    await sql`update jobs set status = 'completed' where id = ${jobId}`;
+    await request(s).post(`/jobs/${jobId}/disputes`).set(await auth('other')).send(report).expect(404);
+    await request(s).post(`/jobs/${jobId}/disputes`).set(await auth('customer')).send({ reason: 'not_fixed', details: 'bad' }).expect(400);
+    const opened = await request(s).post(`/jobs/${jobId}/disputes`).set(await auth('customer')).send(report).expect(201);
+    expect(opened.body).toMatchObject({ status: 'open', opener_role: 'customer' });
+    await request(s).post(`/jobs/${jobId}/disputes`).set(await auth('tech')).send({ reason: 'other', details: 'Customer was not home at first.' }).expect(409);
+    expect((await request(s).get(`/jobs/${jobId}/disputes`).set(await auth('tech')).expect(200)).body).toHaveLength(1);
+
+    await request(s).get('/admin/disputes').set(await auth('customer')).expect(403);
+    const open = await request(s).get('/admin/disputes').set(await auth('admin')).expect(200);
+    expect(open.body).toEqual([expect.objectContaining({ id: opened.body.id, job_title: 'Dispute test laptop', opened_by_name: 'Casey', price_cents: 9900 })]);
+    await request(s).post(`/admin/disputes/${opened.body.id}/resolve`).set(await auth('admin')).send({ outcome: 'refund_partial', note: 'Half back' }).expect(400);
+    await request(s).post(`/admin/disputes/${opened.body.id}/resolve`).set(await auth('admin')).send({ outcome: 'refund_partial', refundCents: 20000, note: 'Too much' }).expect(409);
+    const done = await request(s).post(`/admin/disputes/${opened.body.id}/resolve`).set(await auth('admin'))
+      .send({ outcome: 'refund_partial', refundCents: 4950, note: 'Half refunded; technician will return for free.' }).expect(201);
+    expect(done.body).toMatchObject({ status: 'resolved', refund_cents: 4950, refund_status: 'pending' });
+    await request(s).post(`/admin/disputes/${opened.body.id}/resolve`).set(await auth('admin')).send({ outcome: 'no_refund', note: 'again' }).expect(409);
+    const seen = await request(s).get(`/jobs/${jobId}/disputes`).set(await auth('customer')).expect(200);
+    expect(seen.body[0]).toMatchObject({ outcome: 'refund_partial', resolution_note: 'Half refunded; technician will return for free.' });
+    // a new report can be opened after the first is resolved
+    await request(s).post(`/jobs/${jobId}/disputes`).set(await auth('tech')).send({ reason: 'other', details: 'Customer was not home at first.' }).expect(201);
+    expect((await request(s).get('/admin/disputes?status=resolved').set(await auth('admin')).expect(200)).body).toHaveLength(1);
+  });
+
+  it('my account: name, saved addresses, and deleting the account erases personal details but keeps job records', async () => {
+    const s = app.getHttpServer();
+    const leaver = '00000000-0000-4000-8000-0000000000d1';
+    await sql`insert into auth.users (id, email, phone, raw_user_meta_data) values (${leaver}, 'leaver@test', '+15550001111', '{"full_name":"Lee Leaver"}')`;
+    const as = async () => ({ Authorization: `Bearer ${await token(leaver)}` });
+
+    expect((await request(s).get('/me').set(await as()).expect(200)).body).toMatchObject({ full_name: 'Lee Leaver', role: 'customer' });
+    await request(s).put('/me').set(await as()).send({ fullName: 'L' }).expect(400);
+    expect((await request(s).put('/me').set(await as()).send({ fullName: 'Lee L.', locale: 'fr' }).expect(200)).body).toMatchObject({ full_name: 'Lee L.', locale: 'fr' });
+
+    const home = await request(s).post('/me/addresses').set(await as()).send({ label: 'Home', addressText: '12 Rue Principale, Gatineau, apt 3', lat: 45.48, lng: -75.7 }).expect(201);
+    expect(home.body).toMatchObject({ label: 'Home', lat: 45.48, lng: -75.7 });
+    expect((await request(s).get('/me/addresses').set(await as()).expect(200)).body).toHaveLength(1);
+    await request(s).delete(`/me/addresses/${home.body.id}`).set(await auth('customer')).expect(404); // not theirs
+    await request(s).post('/me/addresses').set(await as()).send({ label: 'Office', addressText: '1 Office Rd, Ottawa', lat: 45.42, lng: -75.69 }).expect(201);
+
+    // can't delete while a job is underway
+    const [{ id: jobId }] = await sql<{ id: string }[]>`
+      insert into jobs (customer_id, title, location, status, match_mode, assigned_technician_id, price_cents, currency)
+      values (${leaver}, 'Leaver job', 'SRID=4326;POINT(-75.7 45.48)'::geography, 'accepted', 'customer_pick', ${ids.tech}, 9900, 'cad') returning id`;
+    await request(s).delete('/me').set(await as()).expect(409);
+    await sql`update jobs set status = 'cancelled' where id = ${jobId}`;
+
+    expect((await request(s).delete('/me').set(await as()).expect(200)).body).toEqual({ deleted: true });
+    const [p] = await sql`select full_name, email, phone, is_blocked, deleted_at from profiles where id = ${leaver}`;
+    expect(p).toMatchObject({ full_name: null, email: null, phone: null, is_blocked: true });
+    expect(p!.deleted_at).not.toBeNull();
+    expect((await sql`select count(*)::int as n from customer_addresses where customer_id = ${leaver}`)[0]!.n).toBe(0);
+    expect((await sql`select count(*)::int as n from jobs where id = ${jobId}`)[0]!.n).toBe(1); // records kept
+    await request(s).get('/me').set(await as()).expect(403); // signed out for good
+  });
 });

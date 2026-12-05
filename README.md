@@ -100,6 +100,13 @@ dispatch worker also need the service role key and a direct database URL, which 
 - Customer and technician can message each other while the technician is on the job (accepted until the customer confirms). The other person gets a push with a short preview; tapping it opens the chat. Chat closes when the job ends.
 - Admin portal: **Jobs** board (live now, needs attention, all; search; refreshes every 10 seconds), a page per job with the timeline, technicians rung, the chat (read-only) and buttons to cancel or confirm the job; **Customers** list with job counts and block/unblock (logged in the audit log).
 
+## Catalog editing, problems and accounts
+
+- **Services & prices** (admin): rename or hide a category, add skills, and per service edit the name, what's included, typical time and the skills a technician needs (matching uses these).
+- **Report a problem**: up to 14 days after a job ends, the customer (or technician) picks what went wrong and explains. The admin **Problems** page decides: full, partial or no refund, with a note both people see. Refunds are recorded as pending and go back to the card once Stripe is connected.
+- **My account** (customer app): name, saved addresses (the phone finds them on the map), delete account. On-site requests now ask for the address (prefilled from the phone; add apartment or buzzer). Technicians can delete their account from their profile.
+- Deleting an account erases name, email, phone, addresses, documents and devices, and blocks the sign-in. Jobs, invoices and payments are kept without the name (tax records). With `SUPABASE_SERVICE_ROLE_KEY` set on the server, the sign-in and private document files are also removed from Supabase.
+
 ## Placeholders to decide (search for `TODO(georges)`)
 
 - Which cities open first (seeded: Ottawa, Gatineau, Montreal, Toronto, Los Angeles, plus Canada and US country prices).

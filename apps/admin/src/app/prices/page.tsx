@@ -1,12 +1,13 @@
 'use client';
 import { formatPrice } from '@eze/client';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 
 interface MarketRow { id: string; slug: string; name: string; kind: 'city' | 'country'; country_code: string; currency: string; is_active: boolean }
 interface CategoryRow { id: string; name: string; sort_order: number; is_active: boolean }
-interface ServiceRow { id: string; category_id: string; name: string; delivery_modes: ('onsite' | 'remote')[]; is_active: boolean }
+interface SkillRow { id: string; category_id: string; slug: string; name: string; is_active: boolean }
+interface ServiceRow { id: string; category_id: string; name: string; description: string | null; delivery_modes: ('onsite' | 'remote')[]; required_skill_ids: string[]; estimated_minutes: number | null; is_active: boolean }
 interface PriceRow { service_id: string; market_id: string; price_cents: number }
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -22,16 +23,20 @@ export default function PricesPage() {
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [services, setServices] = useState<ServiceRow[]>([]);
   const [prices, setPrices] = useState<PriceRow[]>([]);
+  const [skills, setSkills] = useState<SkillRow[]>([]);
+  const [editing, setEditing] = useState<string | null>(null);
   const [newCategory, setNewCategory] = useState('');
   const [msg, setMsg] = useState('');
 
   const load = useCallback(async () => {
-    const [m, c, s, p] = await Promise.all([
+    const [m, c, s, p, k] = await Promise.all([
       supabase.from('markets').select('id,slug,name,kind,country_code,currency,is_active').order('country_code').order('kind', { ascending: false }).order('name'),
       supabase.from('service_categories').select('id,name,sort_order,is_active').order('sort_order'),
-      supabase.from('services').select('id,category_id,name,delivery_modes,is_active').order('sort_order'),
+      supabase.from('services').select('id,category_id,name,description,delivery_modes,required_skill_ids,estimated_minutes,is_active').order('sort_order'),
       supabase.from('service_prices').select('service_id,market_id,price_cents'),
+      supabase.from('skills').select('id,category_id,slug,name,is_active').order('name'),
     ]);
+    setSkills((k.data as SkillRow[]) ?? []);
     const ms = (m.data as MarketRow[]) ?? [];
     setMarkets(ms);
     setMarketId((cur) => cur || ms[0]?.id || '');
@@ -70,6 +75,25 @@ export default function PricesPage() {
     if (!name) return;
     const { error } = await supabase.from('services').insert({ category_id: categoryId, name, slug: `${slugify(name)}-${Date.now().toString(36)}` });
     setMsg(error ? `Not saved: ${error.message}` : `Added "${name}". Now set its price for each country or city.`);
+    await load();
+  }
+
+  async function updateCategory(c: CategoryRow, patch: Partial<CategoryRow>) {
+    const { error } = await supabase.from('service_categories').update(patch).eq('id', c.id);
+    setMsg(error ? `Not saved: ${error.message}` : `Saved category "${patch.name ?? c.name}"`);
+    await load();
+  }
+
+  async function renameCategory(c: CategoryRow) {
+    const name = window.prompt('Category name', c.name)?.trim();
+    if (name && name !== c.name) await updateCategory(c, { name });
+  }
+
+  async function addSkill(categoryId: string) {
+    const name = window.prompt('Skill name, e.g. "Mac repair". Technicians pick their skills; matching uses them.')?.trim();
+    if (!name) return;
+    const { error } = await supabase.from('skills').insert({ category_id: categoryId, name, slug: `${slugify(name)}-${Date.now().toString(36)}` });
+    setMsg(error ? `Not saved: ${error.message}` : `Added skill "${name}"`);
     await load();
   }
 
@@ -113,19 +137,29 @@ export default function PricesPage() {
         <section key={c.id} style={{ marginBottom: 28 }}>
           <h2 style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span>{c.name} {!c.is_active && <span className="muted">(hidden)</span>}</span>
-            <button onClick={() => addService(c.id)}>Add service</button>
+            <span style={{ display: 'flex', gap: 8 }}>
+              <button style={{ background: '#fff', border: '1px solid #ddd' }} onClick={() => renameCategory(c)}>Rename</button>
+              <button style={{ background: '#fff', border: '1px solid #ddd' }} onClick={() => updateCategory(c, { is_active: !c.is_active })}>{c.is_active ? 'Hide' : 'Show'}</button>
+              <button style={{ background: '#fff', border: '1px solid #ddd' }} onClick={() => addSkill(c.id)}>Add skill</button>
+              <button onClick={() => addService(c.id)}>Add service</button>
+            </span>
           </h2>
           <table>
             <thead>
-              <tr><th>Service</th><th>Price in {market.name} ({market.currency.toUpperCase()})</th><th>On site</th><th>Remote</th><th>Visible</th></tr>
+              <tr><th>Service</th><th></th><th>Price in {market.name} ({market.currency.toUpperCase()})</th><th>On site</th><th>Remote</th><th>Visible</th></tr>
             </thead>
             <tbody>
               {services.filter((s) => s.category_id === c.id).map((s) => {
                 const own = priceAt(s.id, market.id);
                 const fallback = market.kind === 'city' ? priceAt(s.id, countryMarket?.id) : undefined;
                 return (
-                  <tr key={`${s.id}-${market.id}`}>
-                    <td>{s.name}</td>
+                  <Fragment key={`${s.id}-${market.id}`}>
+                  <tr>
+                    <td>
+                      {s.name}
+                      {s.required_skill_ids.length === 0 && <div className="muted" style={{ fontSize: 12, color: '#c2410c' }}>No skills set: any technician in the category can be matched</div>}
+                    </td>
+                    <td><button style={{ background: '#fff', border: '1px solid #ddd', padding: '6px 10px' }} onClick={() => setEditing(editing === s.id ? null : s.id)}>{editing === s.id ? 'Close' : 'Edit'}</button></td>
                     <td>
                       <input
                         type="number" min={0} step={1} style={{ width: 110 }}
@@ -149,6 +183,14 @@ export default function PricesPage() {
                     ))}
                     <td><input type="checkbox" checked={s.is_active} aria-label={`${s.name} visible`} onChange={(e) => void updateService(s, { is_active: e.target.checked })} /></td>
                   </tr>
+                  {editing === s.id && (
+                    <tr>
+                      <td colSpan={6}>
+                        <ServiceEditor service={s} skills={skills.filter((k) => k.category_id === c.id)} onSave={(patch) => updateService(s, patch)} />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -156,5 +198,48 @@ export default function PricesPage() {
         </section>
       ))}
     </main>
+  );
+}
+
+/** Name, description, typical time and the skills a technician needs for this service (used by matching). */
+function ServiceEditor({ service, skills, onSave }: { service: ServiceRow; skills: SkillRow[]; onSave: (patch: Partial<ServiceRow>) => Promise<void> }) {
+  const [name, setName] = useState(service.name);
+  const [description, setDescription] = useState(service.description ?? '');
+  const [minutes, setMinutes] = useState(service.estimated_minutes ? String(service.estimated_minutes) : '');
+  const [required, setRequired] = useState<string[]>(service.required_skill_ids);
+  const toggle = (id: string) => setRequired((r) => (r.includes(id) ? r.filter((x) => x !== id) : [...r, id]));
+  return (
+    <div style={{ display: 'grid', gap: 10, padding: 8 }}>
+      <label>Name <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: '100%' }} /></label>
+      <label>
+        What&apos;s included (customers see this)
+        <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} style={{ width: '100%', font: 'inherit', padding: 10, borderRadius: 10, border: '1px solid #ddd' }} />
+      </label>
+      <label>Typical time in minutes (for planning only; the price stays flat) <input type="number" min={5} value={minutes} onChange={(e) => setMinutes(e.target.value)} style={{ width: 110 }} /></label>
+      <div>
+        Skills a technician needs:{' '}
+        {skills.length === 0 && <span className="muted">no skills in this category yet; use “Add skill”.</span>}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 6 }}>
+          {skills.map((k) => (
+            <label key={k.id} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+              <input type="checkbox" checked={required.includes(k.id)} onChange={() => toggle(k.id)} /> {k.name}
+            </label>
+          ))}
+        </div>
+      </div>
+      <div>
+        <button
+          onClick={() => {
+            const n = name.trim();
+            if (n.length < 3) return alert('Name is too short');
+            const mins = minutes.trim() ? Math.round(Number(minutes)) : null;
+            if (mins !== null && (!Number.isFinite(mins) || mins <= 0)) return alert('Minutes must be a number');
+            void onSave({ name: n, description: description.trim() || null, estimated_minutes: mins, required_skill_ids: required });
+          }}
+        >
+          Save service
+        </button>
+      </div>
+    </div>
   );
 }

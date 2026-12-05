@@ -15,6 +15,8 @@ import { DevicesController } from './devices/devices.controller.js';
 import { AssistController } from './assist/assist.controller.js';
 import { ClaudeTriage } from './assist/triage.js';
 import { AdminController } from './admin/admin.controller.js';
+import { DisputesController } from './disputes/disputes.controller.js';
+import { MeController } from './me/me.controller.js';
 
 @Controller('health')
 class HealthController {
@@ -28,7 +30,7 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, CatalogController, JobsController, OffersController, TechniciansController, InvoicesController, LegalController, OrganizationsController, DevicesController, AssistController, AdminController],
+  controllers: [HealthController, CatalogController, JobsController, OffersController, TechniciansController, InvoicesController, LegalController, OrganizationsController, DevicesController, AssistController, AdminController, DisputesController, MeController],
   providers: [
     { provide: SQL, useFactory: () => createSql() },
     { provide: DISPATCH_CONFIG, useFactory: () => dispatchConfigFromEnv() },

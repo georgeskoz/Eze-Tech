@@ -3,7 +3,8 @@ import { BRAND, DOCUMENT_KINDS } from '@eze/client';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
-import { api } from '@/lib/supabase';
+import { unregisterPush } from '@/lib/push';
+import { api, supabase } from '@/lib/supabase';
 import { Body, Button, Field, Title } from '@/lib/ui';
 import { pickAndUploadDocument, removeDocument } from '@/lib/uploadDocument';
 
@@ -141,6 +142,36 @@ export default function Profile() {
         <Button label={profile.submitted_at && profile.status === 'pending_review' ? 'Send again for review' : 'Send for review'} busy={busy === 'submit'}
           onPress={() => run('submit', async () => { await save(); await api.technician.submitForReview(); }, 'Sent! We will let you know once you are approved.')} />
       )}
+      <Title>Account</Title>
+      <Button
+        label="Delete my account"
+        variant="danger"
+        busy={busy === 'delete'}
+        onPress={() =>
+          Alert.alert(
+            'Delete your account?',
+            'Your profile, skills, documents and contact details are erased and you are signed out. Past jobs and earnings records are kept without your name because tax law requires it. This cannot be undone.',
+            [
+              { text: 'Keep my account', style: 'cancel' },
+              {
+                text: 'Delete',
+                style: 'destructive',
+                onPress: async () => {
+                  setBusy('delete');
+                  try {
+                    await unregisterPush();
+                    await api.me.deleteAccount();
+                    await supabase.auth.signOut();
+                  } catch (e) {
+                    Alert.alert('Something went wrong', (e as Error).message);
+                    setBusy(null);
+                  }
+                },
+              },
+            ],
+          )
+        }
+      />
     </ScrollView>
   );
 }

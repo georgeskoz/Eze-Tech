@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, Text, View } from 'react-native';
 import { printInvoice, shareInvoice } from '@/lib/invoice';
 import { RateTechnician } from '@/lib/RateTechnician';
+import { ReportProblem } from '@/lib/ReportProblem';
 import { TechnicianCard } from '@/lib/TechnicianCard';
 import { api, supabase } from '@/lib/supabase';
 import { Body, Button, Screen, Title } from '@/lib/ui';
@@ -129,6 +130,7 @@ export default function JobScreen() {
           <Button label="Not finished yet" variant="secondary" busy={busy === 'reopen'} onPress={() => act('reopen', () => api.jobs.setStatus(id, 'in_progress'))} />
         </>
       )}
+      {job.assigned_technician_id && ['completed', 'paid', 'cancelled'].includes(job.status) && <ReportProblem jobId={id} currency={job.currency} />}
       {['draft', 'searching', 'offered', 'accepted', 'en_route', 'arrived'].includes(job.status) && (
         <Button label="Cancel request" variant="secondary" busy={busy === 'cancel'} onPress={() => act('cancel', () => api.jobs.cancel(id))} />
       )}

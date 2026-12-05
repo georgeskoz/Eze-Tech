@@ -10,6 +10,8 @@ export interface WhereAmI {
   countryCode: string | undefined;
   /** Province/state code (e.g. QC, ON) for sales tax. */
   regionCode: string | undefined;
+  /** Best guess at the street address, to prefill the address field (the customer adds apartment/buzzer). */
+  street: string | null;
 }
 
 /**
@@ -33,6 +35,7 @@ export function useWhereAmI() {
         region: place?.region ?? null,
         countryCode: place?.isoCountryCode ?? undefined,
         regionCode: toRegionCode(place?.region),
+        street: place ? [[place.streetNumber, place.street].filter(Boolean).join(' '), place.city].filter(Boolean).join(', ') || null : null,
       });
       setError(null);
     } catch (e) {

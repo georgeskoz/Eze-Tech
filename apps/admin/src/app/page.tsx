@@ -83,6 +83,7 @@ export default function AdminHome() {
         <span style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
           <Link href="/jobs">Jobs</Link>
           <Link href="/customers">Customers</Link>
+          <Link href="/disputes">Problems</Link>
           <Link href="/technicians">Technicians</Link>
           <Link href="/prices">Services & prices</Link>
           <Link href="/invoices">Invoices</Link>
