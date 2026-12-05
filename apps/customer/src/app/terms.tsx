@@ -3,6 +3,7 @@ import { BRAND } from '@eze/client';
 import { router, Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, Switch, Text, View } from 'react-native';
+import { unregisterPush } from '@/lib/push';
 import { api, supabase } from '@/lib/supabase';
 import { Body, Button, Screen, Title } from '@/lib/ui';
 
@@ -46,7 +47,7 @@ export default function Terms() {
         <View style={{ flex: 1 }}><Body>I have read and agree to the documents above.</Body></View>
       </View>
       <Button label="Accept and continue" onPress={() => (agreed ? accept() : Alert.alert('Please confirm', 'Turn on "I agree" to continue.'))} busy={busy} />
-      <Button label="Sign out" variant="secondary" onPress={() => supabase.auth.signOut()} />
+      <Button label="Sign out" variant="secondary" onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
     </Screen>
   );
 }

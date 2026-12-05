@@ -28,3 +28,6 @@ TEST_DATABASE_URL="$TS_URL" pnpm --dir "$ROOT" --filter @eze/db test
 
 API_URL="$(fresh_db api)"
 TEST_DATABASE_URL="$API_URL" pnpm --dir "$ROOT" --filter @eze/api test
+
+WORKER_URL="$(fresh_db worker)"
+TEST_DATABASE_URL="$WORKER_URL" pnpm --dir "$ROOT" --filter @eze/dispatch-worker test

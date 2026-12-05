@@ -38,6 +38,43 @@ export class TechniciansController {
     return o ?? null;
   }
 
+  /** The job the technician is working on now, with what they need to get there. */
+  @Get('me/jobs/active')
+  @Roles('technician')
+  async activeJob(@CurrentUser() user: AuthUser) {
+    const [j] = await this.sql`
+      select j.id, j.status, j.title, j.description, j.delivery_mode, j.address_text, j.price_cents, j.currency,
+             extensions.st_y(j.location::extensions.geometry) as lat, extensions.st_x(j.location::extensions.geometry) as lng,
+             split_part(coalesce(p.full_name, ''), ' ', 1) as customer_first_name, o.legal_name as business_name,
+             round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int as payout_cents,
+             j.accepted_at
+      from public.jobs j
+      join public.profiles p on p.id = j.customer_id
+      left join public.organizations o on o.id = j.organization_id
+      where j.assigned_technician_id = ${user.id}::uuid
+        and j.status in ('accepted', 'en_route', 'arrived', 'in_progress', 'pending_completion')
+      order by j.accepted_at desc nulls last
+      limit 1`;
+    return j ?? null;
+  }
+
+  /** Recent finished jobs and what the technician earned (their share of the pre-tax price). */
+  @Get('me/jobs/history')
+  @Roles('technician')
+  async history(@CurrentUser() user: AuthUser) {
+    return this.sql`
+      select j.id, j.status, j.title, j.delivery_mode, j.completed_at, j.currency,
+             coalesce(i.technician_payout_cents,
+                      round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int) as payout_cents,
+             r.rating
+      from public.jobs j
+      left join public.invoices i on i.job_id = j.id
+      left join public.reviews r on r.job_id = j.id
+      where j.assigned_technician_id = ${user.id}::uuid and j.status in ('completed', 'paid', 'reviewed')
+      order by j.completed_at desc nulls last
+      limit 50`;
+  }
+
   @Post('me/online')
   @Roles('technician')
   async setOnline(@CurrentUser() user: AuthUser, @Body() body: unknown) {
