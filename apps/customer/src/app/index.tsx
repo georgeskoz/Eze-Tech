@@ -4,6 +4,7 @@ import type { DeliveryMode } from '@eze/shared';
 import { router, Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { registerForPush, unregisterPush } from '@/lib/push';
 import { api, supabase } from '@/lib/supabase';
 import { Body, Button, Field, Screen, Title } from '@/lib/ui';
 import { useTermsGate } from '@/lib/useTermsGate';
@@ -29,6 +30,7 @@ export default function Home() {
 
   useEffect(() => {
     api.organizations.mine().then((o) => setOrgs(o.filter((x) => x.can_request))).catch(() => {});
+    registerForPush().catch(() => {});
   }, []);
 
   // Prices and services follow the customer: whatever city they are in right now.
@@ -137,7 +139,7 @@ export default function Home() {
           </>
         )}
         <Button label="Business account" variant="secondary" onPress={() => router.push('/business')} />
-        <Button label="Sign out" variant="secondary" onPress={() => supabase.auth.signOut()} />
+        <Button label="Sign out" variant="secondary" onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
       </ScrollView>
     </Screen>
   );

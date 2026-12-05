@@ -26,6 +26,7 @@ const Where = z.object({
 });
 const Pick = z.object({ technicianId: z.uuid() });
 const Cancel = z.object({ reason: z.string().max(500).optional() });
+const Review = z.object({ rating: z.number().int().min(1).max(5), comment: z.string().trim().max(1000).optional() });
 const SetStatus = z.object({ status: z.enum(JOB_STATUSES) });
 
 @Controller()
@@ -80,6 +81,19 @@ export class JobsController {
   @Post(':id/cancel')
   cancel(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Body() body: unknown) {
     return this.jobs.cancel(id, user, parse(Cancel, body ?? {}).reason);
+  }
+
+  @Get(':id/tracking')
+  @Roles('customer')
+  tracking(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.jobs.tracking(id, user);
+  }
+
+  @Post(':id/review')
+  @Roles('customer')
+  review(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const { rating, comment } = parse(Review, body);
+    return this.jobs.review(id, user, rating, comment);
   }
 
   @Post(':id/status')

@@ -1,5 +1,5 @@
 import { dispatchNext, expireOffers, findStalledAutoJobs, type DispatchConfig, type Sql } from '@eze/db';
-import type { Notifier } from './notifier.js';
+import type { JobEvent, Notifier } from './notifier.js';
 
 export interface WorkerOptions {
   tickMs: number;
@@ -11,6 +11,7 @@ export interface WorkerOptions {
  *  - LISTEN eze_dispatch: a job started searching or a tech declined -> ring the next best tech now.
  *  - every tick: expire rings past their 30 seconds -> ring the next tech.
  *  - every few ticks: sweep auto jobs still searching (missed notifications, techs that just came online).
+ *  - LISTEN eze_job_event: every job status change -> push the technician (ring) or the customer (updates).
  * Several workers can run at once: create_job_offer only succeeds while the job is 'searching'.
  */
 export class DispatchWorker {
@@ -28,6 +29,7 @@ export class DispatchWorker {
 
   async start() {
     await this.sql.listen('eze_dispatch', (jobId) => void this.handle(jobId));
+    await this.sql.listen('eze_job_event', (payload) => void this.onJobEvent(payload));
     this.timer = setInterval(() => void this.tick(), this.opts.tickMs);
     console.log(JSON.stringify({ evt: 'worker_started', ...this.cfg }));
   }
@@ -53,13 +55,20 @@ export class DispatchWorker {
     }
   }
 
+  async onJobEvent(payload: string) {
+    try {
+      await this.notifier.jobEvent(JSON.parse(payload) as JobEvent);
+    } catch (err) {
+      console.error(JSON.stringify({ evt: 'job_event_error', message: (err as Error).message }));
+    }
+  }
+
   async handle(jobId: string) {
     if (this.inFlight.has(jobId) || this.stopped) return;
     this.inFlight.add(jobId);
     try {
       const outcome = await dispatchNext(this.sql, jobId, this.cfg);
       if (outcome.kind === 'rang') await this.notifier.technicianRung(jobId, outcome);
-      if (outcome.kind === 'gave_up') await this.notifier.customerNoTechFound(jobId);
       return outcome;
     } catch (err) {
       console.error(JSON.stringify({ evt: 'dispatch_error', jobId, message: (err as Error).message }));

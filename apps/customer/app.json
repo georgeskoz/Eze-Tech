@@ -6,9 +6,34 @@
     "orientation": "portrait",
     "scheme": "eze-tech",
     "userInterfaceStyle": "light",
-    "ios": { "bundleIdentifier": "net.ezetech.customer", "supportsTablet": false },
-    "android": { "package": "net.ezetech.customer" },
-    "plugins": ["expo-router"],
-    "experiments": { "typedRoutes": true }
+    "ios": {
+      "bundleIdentifier": "net.ezetech.customer",
+      "supportsTablet": false,
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "remote-notification"
+        ]
+      }
+    },
+    "android": {
+      "package": "net.ezetech.customer"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-notifications",
+        {
+          "color": "#4B9745"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": ""
+      }
+    }
   }
 }

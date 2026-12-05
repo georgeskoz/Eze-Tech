@@ -141,6 +141,20 @@ describe.skipIf(!url)('API', () => {
     await request(s).post(`/offers/${picked.body.offerId}/accept`).set(await auth('tech')).expect(201);
     await request(s).post(`/offers/${picked.body.offerId}/accept`).set(await auth('tech')).expect(409);
 
+    // The technician's job screen has what they need; the customer sees who is coming and how far away they are.
+    const active = await request(s).get('/technicians/me/jobs/active').set(await auth('tech')).expect(200);
+    expect(active.body).toMatchObject({ id: jobId, status: 'accepted', customer_first_name: 'Casey', payout_cents: 6930, delivery_mode: 'onsite' });
+    expect(active.body.lat).toBeCloseTo(45.5019, 3);
+    const track = await request(s).get(`/jobs/${jobId}/tracking`).set(await auth('customer')).expect(200);
+    expect(track.body.technician).toMatchObject({ id: ids.tech, name: 'Alex', ratingAvg: null, ratingCount: 0 });
+    expect(track.body.live.distanceKm).toBeGreaterThan(0);
+    expect(track.body.live.etaMinutes).toBeGreaterThanOrEqual(5);
+    await request(s).get(`/jobs/${jobId}/tracking`).set(await auth('other')).expect(404);
+    // on-site jobs can't skip the visit
+    await request(s).post(`/jobs/${jobId}/status`).set(await auth('tech')).send({ status: 'in_progress' }).expect(403);
+    // nobody can rate before the job is done
+    await request(s).post(`/jobs/${jobId}/review`).set(await auth('customer')).send({ rating: 5 }).expect(409);
+
     for (const status of ['en_route', 'arrived', 'in_progress', 'pending_completion']) {
       const r = await request(s).post(`/jobs/${jobId}/status`).set(await auth('tech')).send({ status }).expect(201);
       expect(r.body.status).toBe(status);
@@ -149,6 +163,18 @@ describe.skipIf(!url)('API', () => {
     await request(s).post(`/jobs/${jobId}/status`).set(await auth('tech')).send({ status: 'completed' }).expect(403);
     const done = await request(s).post(`/jobs/${jobId}/status`).set(await auth('customer')).send({ status: 'completed' }).expect(201);
     expect(done.body.status).toBe('completed');
+    // location sharing stops once the technician has arrived
+    expect((await request(s).get(`/jobs/${jobId}/tracking`).set(await auth('customer')).expect(200)).body.live).toBeNull();
+
+    // The customer rates the technician once; the rating shows up on the technician's profile and history.
+    await request(s).post(`/jobs/${jobId}/review`).set(await auth('customer')).send({ rating: 6 }).expect(400);
+    const rated = await request(s).post(`/jobs/${jobId}/review`).set(await auth('customer')).send({ rating: 5, comment: 'Fast and friendly' }).expect(201);
+    expect(rated.body.has_review).toBe(true);
+    await request(s).post(`/jobs/${jobId}/review`).set(await auth('customer')).send({ rating: 1 }).expect(409);
+    expect((await request(s).get(`/jobs/${jobId}/tracking`).set(await auth('customer')).expect(200)).body.technician).toMatchObject({ ratingAvg: 5, ratingCount: 1, jobsCompleted: 1 });
+    expect((await request(s).get('/technicians/me/jobs/history').set(await auth('tech')).expect(200)).body)
+      .toEqual([expect.objectContaining({ id: jobId, payout_cents: 6930, rating: 5 })]);
+    expect((await request(s).get('/technicians/me/jobs/active').set(await auth('tech')).expect(200)).body).toEqual({});
 
     // The invoice is ready right away: Montreal is in Quebec, so GST 5% + QST 9.975% on the $99 flat price.
     const inv = await request(s).get(`/jobs/${jobId}/invoice`).set(await auth('customer')).expect(200);
@@ -196,6 +222,27 @@ describe.skipIf(!url)('API', () => {
     await request(s).post(`/jobs/${created.body.id}/submit`).set(await auth('other')).expect(201);
     const cands = await request(s).get(`/jobs/${created.body.id}/candidates`).set(await auth('other')).expect(200);
     expect(cands.body).toEqual([expect.objectContaining({ technicianId: ids.tech, etaMinutes: 0, distanceKm: null, priceCents: 12900 })]);
+
+    // Remote jobs skip the drive: accepted goes straight to work, and no location is shared.
+    const picked = await request(s).post(`/jobs/${created.body.id}/pick`).set(await auth('other')).send({ technicianId: ids.tech }).expect(201);
+    await request(s).post(`/offers/${picked.body.offerId}/accept`).set(await auth('tech')).expect(201);
+    expect((await request(s).get(`/jobs/${created.body.id}/tracking`).set(await auth('other')).expect(200)).body.live).toBeNull();
+    await request(s).post(`/jobs/${created.body.id}/status`).set(await auth('tech')).send({ status: 'en_route' }).expect(403);
+    await request(s).post(`/jobs/${created.body.id}/status`).set(await auth('tech')).send({ status: 'in_progress' }).expect(201);
+    await request(s).post(`/jobs/${created.body.id}/status`).set(await auth('tech')).send({ status: 'pending_completion' }).expect(201);
+    await request(s).post(`/jobs/${created.body.id}/status`).set(await auth('other')).send({ status: 'completed' }).expect(201);
+  });
+
+  it('phones register for push; a token follows whoever signed in last; customers cannot register as the technician app', async () => {
+    const s = app.getHttpServer();
+    const tok = 'ExponentPushToken[abcdefghij123]';
+    await request(s).post('/devices').set(await auth('customer')).send({ token: tok, platform: 'ios', app: 'customer' }).expect(201);
+    await request(s).post('/devices').set(await auth('other')).send({ token: tok, platform: 'ios', app: 'customer' }).expect(201);
+    expect((await sql`select user_id from device_tokens where token = ${tok}`)[0]!.user_id).toBe(ids.other);
+    expect((await request(s).post('/devices').set(await auth('customer')).send({ token: 'ExponentPushToken[zzzzzzzzzz]', platform: 'android', app: 'technician' }).expect(201)).body).toEqual({ registered: false });
+    await request(s).post('/devices').set(await auth('tech')).send({ token: 'ExponentPushToken[techtoken01]', platform: 'android', app: 'technician', ringCapable: true }).expect(201);
+    await request(s).delete(`/devices/${encodeURIComponent(tok)}`).set(await auth('other')).expect(200);
+    expect(await sql`select 1 from device_tokens where token = ${tok}`).toHaveLength(0);
   });
 
   it('business accounts: contacts request support for the company and the invoice is addressed to it', async () => {

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { asActor, dispatchNext, rankCandidates, ringTechnician, type DispatchConfig, type Sql } from '@eze/db';
-import { canTransition, type JobStatus } from '@eze/shared';
+import { canTransition, estimateEtaMinutes, type JobStatus } from '@eze/shared';
 import type { AuthUser } from '../auth/auth.guard.js';
 import { DISPATCH_CONFIG, SQL } from '../common/tokens.js';
 import { LegalService } from '../legal/legal.controller.js';
@@ -24,9 +24,13 @@ export interface JobRow {
   lat: number | null;
   lng: number | null;
   offer_attempts: number;
+  has_review: boolean;
   created_at: Date;
   updated_at: Date;
 }
+
+/** Statuses where a technician is on the job (busy). */
+export const ACTIVE_JOB_STATUSES: JobStatus[] = ['accepted', 'en_route', 'arrived', 'in_progress', 'pending_completion'];
 
 export interface CreateJobInput {
   serviceId: string;
@@ -79,7 +83,8 @@ export class JobsService {
       select id, customer_id, assigned_technician_id, status, match_mode, delivery_mode, service_id, price_cents, currency,
              payment_status, title, description, category_id,
              required_skill_ids, address_text, extensions.st_y(location::extensions.geometry) as lat,
-             extensions.st_x(location::extensions.geometry) as lng, offer_attempts, created_at, updated_at
+             extensions.st_x(location::extensions.geometry) as lng, offer_attempts,
+             exists (select 1 from public.reviews r where r.job_id = jobs.id) as has_review, created_at, updated_at
       from public.jobs where id = ${id}::uuid`;
     if (!job) throw new NotFoundException('Job not found');
     return job;
@@ -222,10 +227,74 @@ export class JobsService {
     const role = user.role === 'admin' ? 'admin' : job.customer_id === user.id ? 'customer' : 'technician';
     if (to === 'cancelled') throw new BadRequestException('Use the cancel endpoint');
     if (!canTransition(job.status, to, role)) throw new ForbiddenException(`Can't move job from ${job.status} to ${to}`);
+    // Remote support has no drive: accepted goes straight to in_progress. On-site jobs go through en_route/arrived.
+    if (job.status === 'accepted' && to === 'in_progress' && job.delivery_mode !== 'remote') {
+      throw new ForbiddenException('Mark yourself on the way and arrived first');
+    }
+    if (job.delivery_mode === 'remote' && (to === 'en_route' || to === 'arrived')) {
+      throw new ForbiddenException('Remote jobs have no visit');
+    }
     await asActor(this.sql, user.id, async (tx) => {
       const r = await tx`update public.jobs set status = ${to}::public.job_status
                          where id = ${id}::uuid and status = ${job.status}::public.job_status`;
       if (r.count === 0) throw new ConflictException('Job changed, please refresh');
+    });
+    return this.load(id);
+  }
+
+  /**
+   * What the customer sees about their technician: name, rating, and while they're driving over, distance and ETA.
+   * The exact position is only shared on-site jobs between accept and arrival.
+   */
+  async tracking(id: string, user: AuthUser) {
+    const job = await this.load(id);
+    if (job.customer_id !== user.id && user.role !== 'admin') throw new NotFoundException('Job not found');
+    if (!job.assigned_technician_id) return { technician: null, live: null };
+    const [t] = await this.sql<{
+      full_name: string | null; avatar_url: string | null; rating_avg: string | null; rating_count: number; jobs_completed: number;
+      lat: number | null; lng: number | null; distance_m: number | null; last_location_at: Date | null;
+    }[]>`
+      select p.full_name, p.avatar_url, t.rating_avg, t.rating_count, t.jobs_completed,
+             extensions.st_y(t.last_location::extensions.geometry) as lat, extensions.st_x(t.last_location::extensions.geometry) as lng,
+             extensions.st_distance(t.last_location, j.location) as distance_m, t.last_location_at
+      from public.technicians t join public.profiles p on p.id = t.id join public.jobs j on j.id = ${id}::uuid
+      where t.id = ${job.assigned_technician_id}::uuid`;
+    if (!t) return { technician: null, live: null };
+    const technician = {
+      id: job.assigned_technician_id,
+      // first name only, for privacy
+      name: t.full_name?.split(' ')[0] ?? null,
+      avatarUrl: t.avatar_url,
+      ratingAvg: t.rating_avg == null ? null : Number(t.rating_avg),
+      ratingCount: t.rating_count,
+      jobsCompleted: t.jobs_completed,
+    };
+    const sharing = job.delivery_mode === 'onsite' && (job.status === 'accepted' || job.status === 'en_route') && t.lat != null;
+    const live = sharing
+      ? {
+          lat: t.lat,
+          lng: t.lng,
+          distanceKm: t.distance_m == null ? null : Math.round(t.distance_m / 100) / 10,
+          etaMinutes: t.distance_m == null ? null : estimateEtaMinutes(t.distance_m),
+          updatedAt: t.last_location_at,
+        }
+      : null;
+    return { technician, live };
+  }
+
+  /** The customer rates their technician once the job is done (one review per job). */
+  async review(id: string, user: AuthUser, rating: number, comment?: string) {
+    const job = await this.load(id);
+    if (job.customer_id !== user.id) throw new NotFoundException('Job not found');
+    if (!['completed', 'paid'].includes(job.status) || !job.assigned_technician_id) {
+      throw new ConflictException('You can rate the technician once the job is complete');
+    }
+    await asActor(this.sql, user.id, async (tx) => {
+      const r = await tx`insert into public.reviews (job_id, customer_id, technician_id, rating, comment)
+                         values (${id}::uuid, ${user.id}::uuid, ${job.assigned_technician_id}::uuid, ${rating}, ${comment ?? null})
+                         on conflict (job_id) do nothing`;
+      if (r.count === 0) throw new ConflictException('You already rated this job');
+      if (job.status === 'paid') await tx`update public.jobs set status = 'reviewed' where id = ${id}::uuid and status = 'paid'`;
     });
     return this.load(id);
   }

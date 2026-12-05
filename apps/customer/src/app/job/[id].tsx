@@ -1,9 +1,11 @@
-import type { Candidate, Job } from '@eze/client';
+import type { Candidate, Job, Tracking } from '@eze/client';
 import { BRAND, formatPrice } from '@eze/client';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, Text, View } from 'react-native';
 import { printInvoice, shareInvoice } from '@/lib/invoice';
+import { RateTechnician } from '@/lib/RateTechnician';
+import { TechnicianCard } from '@/lib/TechnicianCard';
 import { api, supabase } from '@/lib/supabase';
 import { Body, Button, Screen, Title } from '@/lib/ui';
 
@@ -25,13 +27,34 @@ export default function JobScreen() {
   const [job, setJob] = useState<Job | null>(null);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
+  const [tracking, setTracking] = useState<Tracking | null>(null);
 
   const refresh = useCallback(async () => {
     const j = await api.jobs.get(id);
     setJob(j);
     if (j.status === 'searching' && j.match_mode === 'customer_pick') setCandidates(await api.jobs.candidates(id));
     else setCandidates([]);
+    if (j.assigned_technician_id) setTracking(await api.jobs.tracking(id));
   }, [id]);
+
+  // While the technician drives over, refresh their distance every 15 seconds.
+  useEffect(() => {
+    if (!job || job.delivery_mode !== 'onsite' || !['accepted', 'en_route'].includes(job.status)) return;
+    const t = setInterval(() => void api.jobs.tracking(id).then(setTracking).catch(() => {}), 15_000);
+    return () => clearInterval(t);
+  }, [id, job]);
+
+  async function act(key: string, fn: () => Promise<unknown>) {
+    setBusy(key);
+    try {
+      await fn();
+    } catch (e) {
+      Alert.alert('Something went wrong', (e as Error).message);
+    } finally {
+      setBusy(null);
+      await refresh().catch(() => {});
+    }
+  }
 
   useEffect(() => {
     refresh().catch((e) => Alert.alert('Error', e.message));
@@ -65,6 +88,7 @@ export default function JobScreen() {
       <Body muted>
         {job.delivery_mode === 'remote' ? 'Remote support' : 'On-site visit'} · {formatPrice(job.price_cents, job.currency)} flat price, paid by card in the app
       </Body>
+      <TechnicianCard job={job} tracking={tracking} />
       {candidates.length > 0 && <Body muted>Pick a technician. They have 30 seconds to accept.</Body>}
       <FlatList
         data={candidates}
@@ -88,9 +112,18 @@ export default function JobScreen() {
           <Button label="Print invoice" variant="secondary" onPress={() => printInvoice(id).catch((e) => Alert.alert('Invoice', e.message))} />
         </>
       )}
-      {job.status === 'pending_completion' && <Button label="Confirm job is done" onPress={() => api.jobs.setStatus(id, 'completed').then(refresh)} />}
+      {['completed', 'paid'].includes(job.status) && !job.has_review && tracking?.technician && (
+        <RateTechnician jobId={id} name={tracking.technician.name} onDone={() => void refresh()} />
+      )}
+      {job.has_review && <Body muted>Thanks for your rating!</Body>}
+      {job.status === 'pending_completion' && (
+        <>
+          <Button label="Yes, everything works" busy={busy === 'confirm'} onPress={() => act('confirm', () => api.jobs.setStatus(id, 'completed'))} />
+          <Button label="Not finished yet" variant="secondary" busy={busy === 'reopen'} onPress={() => act('reopen', () => api.jobs.setStatus(id, 'in_progress'))} />
+        </>
+      )}
       {['draft', 'searching', 'offered', 'accepted', 'en_route', 'arrived'].includes(job.status) && (
-        <Button label="Cancel request" variant="secondary" onPress={() => api.jobs.cancel(id).then(refresh)} />
+        <Button label="Cancel request" variant="secondary" busy={busy === 'cancel'} onPress={() => act('cancel', () => api.jobs.cancel(id))} />
       )}
     </Screen>
   );

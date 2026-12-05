@@ -1,5 +1,6 @@
 import type { DeliveryMode, JobStatus, MatchMode } from '@eze/shared';
 import type { InvoiceRow } from './invoice.js';
+export type { DeliveryMode, JobStatus, MatchMode } from '@eze/shared';
 export * from './invoice.js';
 
 /** Brand colours carried over from the 2019 apps. */
@@ -87,7 +88,43 @@ export interface Job {
   assigned_technician_id: string | null;
   lat: number | null;
   lng: number | null;
+  /** The customer already rated this job. */
+  has_review: boolean;
   created_at: string;
+}
+
+/** What the customer sees about their technician. live is only set while an on-site tech is on the way. */
+export interface Tracking {
+  technician: { id: string; name: string | null; avatarUrl: string | null; ratingAvg: number | null; ratingCount: number; jobsCompleted: number } | null;
+  live: { lat: number; lng: number; distanceKm: number | null; etaMinutes: number | null; updatedAt: string } | null;
+}
+
+/** The technician's job in progress. */
+export interface ActiveJob {
+  id: string;
+  status: JobStatus;
+  title: string;
+  description: string | null;
+  delivery_mode: DeliveryMode;
+  address_text: string | null;
+  lat: number | null;
+  lng: number | null;
+  price_cents: number | null;
+  currency: string;
+  payout_cents: number | null;
+  customer_first_name: string | null;
+  business_name: string | null;
+}
+
+export interface TechnicianHistoryItem {
+  id: string;
+  status: JobStatus;
+  title: string;
+  delivery_mode: DeliveryMode;
+  completed_at: string | null;
+  currency: string;
+  payout_cents: number | null;
+  rating: number | null;
 }
 
 export interface Candidate {
@@ -166,6 +203,13 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       pick: (id: string, technicianId: string) => call<{ offerId: string; expiresAt: string }>('POST', `/jobs/${id}/pick`, { technicianId }),
       cancel: (id: string, reason?: string) => call<Job>('POST', `/jobs/${id}/cancel`, { reason }),
       setStatus: (id: string, status: JobStatus) => call<Job>('POST', `/jobs/${id}/status`, { status }),
+      tracking: (id: string) => call<Tracking>('GET', `/jobs/${id}/tracking`),
+      review: (id: string, rating: number, comment?: string) => call<Job>('POST', `/jobs/${id}/review`, { rating, comment }),
+    },
+    devices: {
+      register: (input: { token: string; platform: 'ios' | 'android' | 'web'; app: 'customer' | 'technician'; ringCapable?: boolean }) =>
+        call<{ registered: boolean }>('POST', '/devices', input),
+      remove: (token: string) => call<{ removed: boolean }>('DELETE', `/devices/${encodeURIComponent(token)}`),
     },
     offers: {
       accept: (id: string) => call<{ accepted: boolean; jobId: string }>('POST', `/offers/${id}/accept`),
@@ -176,6 +220,12 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       currentOffer: () => call<CurrentOffer | null>('GET', '/technicians/me/offers/current'),
       setOnline: (online: boolean) => call<{ online: boolean }>('POST', '/technicians/me/online', { online }),
       setLocation: (lat: number, lng: number) => call<{ ok: true }>('POST', '/technicians/me/location', { lat, lng }),
+      /** Empty object when there is no active job. */
+      activeJob: async () => {
+        const j = await call<ActiveJob | Record<string, never> | null>('GET', '/technicians/me/jobs/active');
+        return j && 'id' in j ? (j as ActiveJob) : null;
+      },
+      history: () => call<TechnicianHistoryItem[]>('GET', '/technicians/me/jobs/history'),
     },
   };
 }

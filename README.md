@@ -64,6 +64,19 @@ loaded, with pg_cron on (offer expiry every 5 s, search timeout every minute). T
 hold the public URL and publishable key: `cp apps/customer/.env.example apps/customer/.env` and so on. The API and the
 dispatch worker also need the service role key and a direct database URL, which stay in your own `.env` only.
 
+## Job flow and notifications (Phase 2)
+
+- Technician: accept the 30-second ring, then "I'm on my way", "I've arrived", "Start the work", "Job is done".
+  Remote jobs go straight from accepted to working. Directions open in Apple/Google Maps.
+- Customer: sees the technician's first name, rating and, while they drive over, distance and ETA (refreshed every
+  15 s; exact position stops being shared once they arrive). Confirms the job is done (or "not finished yet"), then
+  rates 1 to 5 stars. The invoice is issued on confirmation.
+- Pushes go out from the dispatch worker on every job status change (`eze_job_event`), through Expo push. Job offers
+  use the Android `ring` channel (max importance, long vibration) and iOS time-sensitive delivery, and expire after
+  30 seconds. Phones register their token with `POST /devices`. Set `PUSH_ENABLED=false` to only log pushes locally.
+- Real pushes need an Expo (EAS) project: put its id in each app's `app.json` under `extra.eas.projectId`, and add
+  the Firebase (Android) and Apple push credentials to that project. Until then the apps skip push registration.
+
 ## Placeholders to decide (search for `TODO(georges)`)
 
 - Which cities open first (seeded: Ottawa, Gatineau, Montreal, Toronto, Los Angeles, plus Canada and US country prices).
