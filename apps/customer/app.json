@@ -2,6 +2,7 @@
   "expo": {
     "name": "Eze Tech",
     "slug": "eze-tech",
+    "owner": "ezetechs-team",
     "version": "0.1.0",
     "orientation": "portrait",
     "scheme": "eze-tech",
