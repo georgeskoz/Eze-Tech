@@ -84,6 +84,7 @@ export default function AdminHome() {
           <Link href="/jobs">Jobs</Link>
           <Link href="/customers">Customers</Link>
           <Link href="/disputes">Problems</Link>
+          <Link href="/payments">Payments</Link>
           <Link href="/technicians">Technicians</Link>
           <Link href="/prices">Services & prices</Link>
           <Link href="/invoices">Invoices</Link>

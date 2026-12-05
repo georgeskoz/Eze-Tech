@@ -1,4 +1,4 @@
-import type { Candidate, Job, Tracking } from '@eze/client';
+import type { Candidate, Job, PaymentSummary, Tracking } from '@eze/client';
 import { BRAND, formatPrice, t } from '@eze/client';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -19,8 +19,20 @@ const STATUS_TEXT: Record<string, string> = {
   in_progress: 'Work in progress',
   pending_completion: 'The technician marked the job done. Please confirm.',
   completed: 'Job complete',
+  paid: 'Job complete and paid',
+  reviewed: 'Job complete and paid',
   cancelled: 'Cancelled',
   expired: 'No technician was available. Please try again.',
+};
+
+/** What happened on the customer's card. */
+const PAYMENT_TEXT: Record<string, string> = {
+  authorized: '{total} is held on your card. You are charged only when you confirm the job is done.',
+  captured: '{total} charged to your card.',
+  released: 'The hold on your card was released. Nothing was charged.',
+  failed: 'We could not charge your card. Our team will contact you.',
+  partially_refunded: '{refunded} was refunded to your card.',
+  refunded: '{refunded} was refunded to your card.',
 };
 
 export default function JobScreen() {
@@ -29,6 +41,7 @@ export default function JobScreen() {
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [tracking, setTracking] = useState<Tracking | null>(null);
+  const [payment, setPayment] = useState<PaymentSummary | null>(null);
 
   const refresh = useCallback(async () => {
     const j = await api.jobs.get(id);
@@ -36,6 +49,7 @@ export default function JobScreen() {
     if (j.status === 'searching' && j.match_mode === 'customer_pick') setCandidates(await api.jobs.candidates(id));
     else setCandidates([]);
     if (j.assigned_technician_id) setTracking(await api.jobs.tracking(id));
+    setPayment(await api.jobs.payment(id).catch(() => null));
   }, [id]);
 
   // While the technician drives over, refresh their distance every 15 seconds.
@@ -89,6 +103,14 @@ export default function JobScreen() {
       <Body muted>
         {job.delivery_mode === 'remote' ? t('Remote support') : t('On-site visit')} · {t('{price} flat price, paid by card in the app', { price: formatPrice(job.price_cents, job.currency) })}
       </Body>
+      {payment?.enabled && payment.total_cents != null && PAYMENT_TEXT[payment.status] && (
+        <Body muted>
+          {t(PAYMENT_TEXT[payment.status]!, {
+            total: formatPrice(payment.total_cents, payment.currency ?? job.currency),
+            refunded: formatPrice(payment.refunded_cents, payment.currency ?? job.currency),
+          })}
+        </Body>
+      )}
       <TechnicianCard job={job} tracking={tracking} />
       {job.assigned_technician_id && ['accepted', 'en_route', 'arrived', 'in_progress', 'pending_completion'].includes(job.status) && (
         <Button

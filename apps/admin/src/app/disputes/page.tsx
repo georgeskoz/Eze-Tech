@@ -12,9 +12,17 @@ const OUTCOMES: { value: DisputeOutcome; label: string }[] = [
   { value: 'other', label: 'Other (no money moves)' },
 ];
 
+const REFUND_TEXT: Record<string, string> = {
+  done: 'refunded to the card, with its sales tax; the technician payout was reduced in proportion',
+  pending: 'refund being sent to the card',
+  failed: 'refund failed, see Payments',
+  none: 'nothing to refund',
+};
+
 /**
  * Problems reported after a job (up to 14 days). The decision and note are shown to the customer and technician in
- * the app. Refunds are recorded as "pending" and go back to the card once Stripe payments are connected.
+ * the app. A refund goes back to the customer's card through Stripe right away (with its sales tax), and the
+ * technician's payout is reduced in the same proportion.
  */
 export default function Disputes() {
   const [tab, setTab] = useState<'open' | 'resolved'>('open');
@@ -93,7 +101,8 @@ function DisputeCard({ d, onDone }: { d: AdminDispute; onDone: () => Promise<voi
       {d.status === 'resolved' ? (
         <div className="muted">
           {OUTCOMES.find((o) => o.value === d.outcome)?.label}
-          {d.refund_cents ? ` · ${formatPrice(d.refund_cents, d.currency)} (${d.refund_status === 'done' ? 'refunded' : 'refund pending until card payments are connected'})` : ''}
+          {d.refund_cents ? ` · ${formatPrice(d.refund_cents, d.currency)} before tax (${REFUND_TEXT[d.refund_status] ?? d.refund_status})` : ''}
+          {d.refund_error ? ` · ${d.refund_error}` : ''}
           {' · '}by {d.resolved_by_name ?? 'admin'}: {d.resolution_note}
         </div>
       ) : (

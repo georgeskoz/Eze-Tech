@@ -25,6 +25,12 @@
         {
           "color": "#4B9745"
         }
+      ],
+      [
+        "@stripe/stripe-react-native",
+        {
+          "enableGooglePay": true
+        }
       ]
     ],
     "experiments": {
