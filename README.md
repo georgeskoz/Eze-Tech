@@ -92,7 +92,8 @@ dispatch worker also need the service role key and a direct database URL, which 
 
 - The customer describes the problem. The AI suggests up to 4 safe quick fixes, the right service from the city's price list, and on-site vs remote.
 - If the tips work, nothing is booked. If not, the customer books the suggested service in one tap (or picks one themselves). The technician sees a short AI summary on the offer.
-- The AI only turns on when the server has `ANTHROPIC_API_KEY` set; without it the app says the helper is unavailable and the customer picks a service as usual. Model: `AI_MODEL` (default `claude-opus-5-5`).
+- The AI turns on when the server has an AI key: `GEMINI_API_KEY` (Google Gemini, model `GEMINI_MODEL`, default `gemini-3.6-flash`) or `ANTHROPIC_API_KEY` (Claude, model `AI_MODEL`, default `claude-opus-5-5`). `AI_PROVIDER=gemini` or `anthropic` picks one when both are set. Without a key the app says the helper is unavailable and the customer picks a service as usual.
+- Google's free Gemini tier may use what is sent to improve Google's products; switch to a paid tier (or Claude) before real customers use it.
 - Limits per customer: `AI_LIMIT_PER_HOUR` (10) and `AI_LIMIT_PER_DAY` (30). Usage counts (tokens only) are kept in `ai_requests`; the problem text is never stored or logged by the AI step.
 
 ## Chat, jobs board and customers

@@ -98,6 +98,101 @@ export class ClaudeTriage implements Triage {
   }
 }
 
+type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) =>
+  Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+
+interface GeminiReply {
+  candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
+  promptFeedback?: { blockReason?: string };
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  modelVersion?: string;
+}
+
+/**
+ * Google Gemini-backed triage (GEMINI_API_KEY). Same instructions and the same JSON shape as the Claude version, so the
+ * rest of the app doesn't change. Calls the Gemini REST API directly (no extra package).
+ */
+export class GeminiTriage implements Triage {
+  constructor(
+    private readonly apiKey = process.env.GEMINI_API_KEY ?? '',
+    private readonly model = process.env.GEMINI_MODEL ?? 'gemini-3.6-flash',
+    private readonly fetchFn: Fetch = fetch as unknown as Fetch,
+  ) {}
+
+  /** Network problems and timeouts count as "AI not available", like any other failure. */
+  private async call(...args: Parameters<Fetch>) {
+    try {
+      return await this.fetchFn(...args);
+    } catch (e) {
+      throw new TriageUnavailableError(`network: ${(e as Error).name}`);
+    }
+  }
+
+  async triage(input: TriageInput) {
+    const catalog = input.services.map((s) => `- ${s.slug}: ${s.name} (${s.category}; ${s.deliveryModes.join(' or ')})`).join('\n');
+    const res = await this.call(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
+      signal: AbortSignal.timeout(30_000),
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM }] },
+        contents: [{
+          role: 'user',
+          parts: [{ text: `Bookable services${input.city ? ` in ${input.city}` : ''}:\n${catalog}\n\nlanguage: ${input.language}\n\n<customer_problem>\n${input.description}\n</customer_problem>` }],
+        }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 2000,
+          responseFormat: { text: { mimeType: 'application/json', schema: GEMINI_SCHEMA } },
+        },
+      }),
+    });
+    if (!res.ok) throw new TriageUnavailableError(`http_${res.status}`);
+    const reply = (await res.json()) as GeminiReply;
+    const c = reply.candidates?.[0];
+    if (reply.promptFeedback?.blockReason || !c || (c.finishReason && c.finishReason !== 'STOP')) {
+      throw new TriageUnavailableError(reply.promptFeedback?.blockReason ? 'refused' : `finish_${c?.finishReason ?? 'none'}`);
+    }
+    const text = c.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new TriageUnavailableError('unparsed');
+    }
+    const ok = TriageResultSchema.safeParse(parsed);
+    if (!ok.success) throw new TriageUnavailableError('unparsed');
+    return {
+      result: ok.data,
+      usage: { model: reply.modelVersion ?? this.model, inputTokens: reply.usageMetadata?.promptTokenCount ?? 0, outputTokens: reply.usageMetadata?.candidatesTokenCount ?? 0 },
+    };
+  }
+}
+
+const GEMINI_SCHEMA = {
+  type: 'object',
+  properties: {
+    summary: { type: 'string' },
+    self_help_steps: { type: 'array', items: { type: 'string' } },
+    service_slug: { type: ['string', 'null'] },
+    delivery_mode: { anyOf: [{ type: 'string', enum: ['onsite', 'remote'] }, { type: 'null' }] },
+    safety_warning: { type: ['string', 'null'] },
+  },
+  required: ['summary', 'self_help_steps', 'service_slug', 'delivery_mode', 'safety_warning'],
+};
+
+/**
+ * Which AI the helper uses: AI_PROVIDER=gemini or anthropic. Without AI_PROVIDER, whichever key is set (Anthropic first).
+ * No key: the AI helper is off and customers book directly.
+ */
+export function triageFromEnv(): Triage | null {
+  const { AI_PROVIDER, GEMINI_API_KEY, ANTHROPIC_API_KEY } = process.env;
+  const provider = AI_PROVIDER?.toLowerCase() || (ANTHROPIC_API_KEY ? 'anthropic' : GEMINI_API_KEY ? 'gemini' : null);
+  if (provider === 'gemini' && GEMINI_API_KEY) return new GeminiTriage();
+  if (provider === 'anthropic' && ANTHROPIC_API_KEY) return new ClaudeTriage();
+  return null;
+}
+
 /** Keep only what the app can use: a real service slug, a delivery mode that service offers, at most 4 steps. */
 export function sanitize(result: TriageResult, services: TriageService[]): TriageResult {
   const svc = services.find((s) => s.slug === result.service_slug) ?? null;
