@@ -10,3 +10,5 @@ dist/
 coverage/
 ios/
 android/
+*.tsbuildinfo
+next-env.d.ts
