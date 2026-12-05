@@ -80,8 +80,8 @@ dispatch worker also need the service role key and a direct database URL, which 
 ## Technician sign-up and approval
 
 - In the Pro app, "My profile": legal name, bio, on-site and/or remote, travel distance, skills with a level
-  (Basic/Good/Expert), and documents. Required before review and approval (admin setting `technician_required_documents`, Georges
-  Dec 2026): government photo ID and a police background check. Certificates and insurance are optional.
+  (Basic/Good/Expert), and documents. Required before approval, not before sending the profile (admin setting `technician_required_documents`, Georges
+  Dec 2026): a government ID showing the right to work in Canada or the USA, and a police background check. Certificates and insurance are optional.
 - Files go to the private `technician-documents` storage bucket, in a folder per technician. Only that technician and
   admins can read them. Bank details are never collected here (Stripe, Phase 3).
 - "Send for review" checks the profile is complete. In the admin portal, /technicians lists who is waiting; documents

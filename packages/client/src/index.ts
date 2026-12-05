@@ -145,6 +145,8 @@ export interface TechnicianProfile {
   is_online: boolean;
   created_at: string;
   skills: { skill_id: string; slug: string; name: string; category: string; proficiency: number; verified: boolean }[];
+  /** Required documents still missing before an admin can approve (plain-language list). */
+  missing_documents: string[];
   documents: { id: string; kind: DocumentKind; file_name: string | null; storage_path: string; status: 'submitted' | 'accepted' | 'rejected'; reviewer_note: string | null; created_at: string }[];
 }
 
@@ -158,7 +160,7 @@ export interface TechnicianProfileInput {
 }
 
 export const DOCUMENT_KINDS: { kind: DocumentKind; label: string }[] = [
-  { kind: 'government_id', label: 'Government photo ID (required)' },
+  { kind: 'government_id', label: 'Government ID showing you can work in Canada or the USA (required)' },
   { kind: 'certification', label: 'Certification or diploma' },
   { kind: 'insurance', label: 'Liability insurance' },
   { kind: 'police_check', label: 'Police background check (required)' },

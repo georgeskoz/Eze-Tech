@@ -90,7 +90,8 @@ export default function Technicians() {
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'start' }}>
                 {t.status !== 'approved' && (
-                  <button disabled={busy === t.id} onClick={() => act(t.id, () => api.admin.approve(t.id))}>Approve</button>
+                  <button disabled={busy === t.id || t.missing_documents.length > 0}
+                    title={t.missing_documents.length ? 'Required documents are missing' : undefined} onClick={() => act(t.id, () => api.admin.approve(t.id))}>Approve</button>
                 )}
                 {t.status === 'pending_review' && (
                   <button disabled={busy === t.id} style={{ background: '#fff', border: '1px solid #ddd' }}
@@ -106,6 +107,12 @@ export default function Technicians() {
                 )}
               </div>
             </div>
+            {t.missing_documents.length > 0 && (
+              <div style={{ color: '#c2410c' }}>Can't approve yet. Missing: {t.missing_documents.join('; ')}.</div>
+            )}
+            {t.documents.some((d) => d.kind === 'government_id') && t.status !== 'approved' && (
+              <div className="muted">Check that the ID shows they can work in Canada or the USA (passport, citizenship or PR card, work permit, green card).</div>
+            )}
             {t.review_note && <div>Note: {t.review_note}</div>}
             {t.bio && <div>{t.bio}</div>}
             <div>

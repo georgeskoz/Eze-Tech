@@ -289,8 +289,7 @@ describe.skipIf(!url)('API', () => {
     await sql`update profiles set full_name = null where id = ${ids.pending}`;
     const empty = await request(s).post('/technicians/me/submit').set(await auth('pending')).expect(400);
     expect(empty.body.message).toContain('at least one skill');
-    expect(empty.body.message).toContain('government ID');
-    expect(empty.body.message).toContain('police background check');
+    expect(empty.body.message).not.toContain('police'); // documents can come later
 
     await request(s).put('/technicians/me/profile').set(await auth('pending'))
       .send({ fullName: 'Pat Pending', offersOnsite: false, offersRemote: false, serviceRadiusKm: 20, skills: [] }).expect(400);
@@ -317,12 +316,13 @@ describe.skipIf(!url)('API', () => {
       .send({ kind: 'government_id', storagePath: `${ids.pending}/id-front.jpg`, fileName: 'id-front.jpg' }).expect(201);
     await request(s).post('/technicians/me/documents').set(await auth('pending'))
       .send({ kind: 'government_id', storagePath: `${ids.pending}/id-front.jpg` }).expect(409);
-    // the police check is required too (Georges' rule)
-    expect((await request(s).post('/technicians/me/submit').set(await auth('pending')).expect(400)).body.message).toBe('Please add a police background check');
-    await request(s).post('/technicians/me/documents').set(await auth('pending'))
-      .send({ kind: 'police_check', storagePath: `${ids.pending}/police.pdf`, fileName: 'police.pdf' }).expect(201);
+    // They can send the profile before every document is in (Georges' rule), but can't be approved without a police check.
     const submitted = await request(s).post('/technicians/me/submit').set(await auth('pending')).expect(201);
     expect(submitted.body.submitted_at).toBeTruthy();
+    expect(submitted.body.missing_documents).toEqual(['a police background check']);
+    expect((await request(s).post(`/technicians/${ids.pending}/approve`).set(await auth('admin')).expect(409)).body.message).toContain('police background check');
+    await request(s).post('/technicians/me/documents').set(await auth('pending'))
+      .send({ kind: 'police_check', storagePath: `${ids.pending}/police.pdf`, fileName: 'police.pdf' }).expect(201);
 
     // admin review queue: only admins
     await request(s).get('/technicians?status=pending_review').set(await auth('customer')).expect(403);
@@ -337,7 +337,7 @@ describe.skipIf(!url)('API', () => {
     await request(s).post('/technicians/me/online').set(await auth('pending')).send({ online: true }).expect(409);
     await request(s).delete(`/technicians/me/documents/${doc.body.id}`).set(await auth('pending')).expect(200);
     // an admin can't approve while the ID is missing
-    expect((await request(s).post(`/technicians/${ids.pending}/approve`).set(await auth('admin')).expect(409)).body.message).toContain('government ID');
+    expect((await request(s).post(`/technicians/${ids.pending}/approve`).set(await auth('admin')).expect(409)).body.message).toContain('work in Canada or the USA');
     await request(s).post('/technicians/me/documents').set(await auth('pending'))
       .send({ kind: 'government_id', storagePath: `${ids.pending}/id-front-2.jpg` }).expect(201);
     expect((await request(s).post('/technicians/me/submit').set(await auth('pending')).expect(201)).body.status).toBe('pending_review');
@@ -345,7 +345,7 @@ describe.skipIf(!url)('API', () => {
     // approved: documents accepted, skills verified, and they can go online
     await request(s).post(`/technicians/${ids.pending}/approve`).set(await auth('admin')).expect(201);
     const approved = await request(s).get('/technicians/me/profile').set(await auth('pending')).expect(200);
-    expect(approved.body).toMatchObject({ status: 'approved', review_note: null });
+    expect(approved.body).toMatchObject({ status: 'approved', review_note: null, missing_documents: [] });
     expect(approved.body.documents.every((d: { status: string }) => d.status === 'accepted')).toBe(true);
     expect(approved.body.skills.every((x: { verified: boolean }) => x.verified)).toBe(true);
     // accepted documents can't be deleted by the technician

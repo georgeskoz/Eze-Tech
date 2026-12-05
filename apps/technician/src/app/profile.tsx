@@ -117,6 +117,10 @@ export default function Profile() {
 
       <Title>Documents</Title>
       <Body muted>Photos or PDFs, kept private: only you and the Eze Tech review team can see them. Never upload bank details here.</Body>
+      <Body muted>Proof you can work in Canada or the USA: passport, citizenship card, permanent resident card, work permit, or green card.</Body>
+      {profile.missing_documents.length > 0 && (
+        <Body>You can send your profile now, but we can only approve you once you add {profile.missing_documents.join(' and ')}.</Body>
+      )}
       {profile.documents.map((d) => (
         <View key={d.id} style={{ backgroundColor: BRAND.surface, borderRadius: 12, padding: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flex: 1 }}>

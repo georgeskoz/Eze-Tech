@@ -174,13 +174,16 @@ export class TechniciansController {
 
   private missingDocs(p: { documents: { kind: string; status: string }[] }, required: string[]) {
     const label: Record<string, string> = {
-      government_id: 'a photo of your government ID', police_check: 'a police background check',
+      government_id: 'a government ID showing you can work in Canada or the USA', police_check: 'a police background check',
       insurance: 'proof of liability insurance', certification: 'a certification',
     };
     return required.filter((k) => !p.documents.some((d) => d.kind === k && d.status !== 'rejected')).map((k) => label[k] ?? k);
   }
 
-  /** Ask for review. Needs a name, at least one skill, and the required documents. */
+  /**
+   * Ask for review. Needs a name and at least one skill. Documents can follow later (Georges: technicians keep
+   * completing their profile), but an admin can't approve until the required ones are in.
+   */
   @Post('me/submit')
   @Roles('technician')
   async submit(@CurrentUser() user: AuthUser) {
@@ -188,7 +191,6 @@ export class TechniciansController {
     const missing: string[] = [];
     if (!p.full_name || p.full_name.trim().length < 2) missing.push('your full name');
     if (p.skills.length === 0) missing.push('at least one skill');
-    missing.push(...this.missingDocs(p, await this.requiredDocs()));
     if (missing.length) throw new BadRequestException(`Please add ${missing.join(', ')}`);
     if (p.status === 'approved') return p;
     if (p.status === 'suspended') throw new ConflictException('Your account is suspended. Please contact support.');
@@ -269,6 +271,7 @@ export class TechniciansController {
     const documents = await this.sql<{ id: string; kind: string; file_name: string | null; storage_path: string; status: string; reviewer_note: string | null; created_at: Date }[]>`
       select id, kind, file_name, storage_path, status, reviewer_note, created_at
       from public.technician_documents where technician_id = ${id}::uuid order by created_at desc`;
-    return { ...t, service_radius_km: Number(t.service_radius_km), rating_avg: t.rating_avg == null ? null : Number(t.rating_avg), skills, documents };
+    const missing_documents = this.missingDocs({ documents }, await this.requiredDocs());
+    return { ...t, service_radius_km: Number(t.service_radius_km), rating_avg: t.rating_avg == null ? null : Number(t.rating_avg), skills, documents, missing_documents };
   }
 }
