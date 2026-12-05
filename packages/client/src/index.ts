@@ -161,7 +161,7 @@ export const DOCUMENT_KINDS: { kind: DocumentKind; label: string }[] = [
   { kind: 'government_id', label: 'Government photo ID (required)' },
   { kind: 'certification', label: 'Certification or diploma' },
   { kind: 'insurance', label: 'Liability insurance' },
-  { kind: 'police_check', label: 'Police background check' },
+  { kind: 'police_check', label: 'Police background check (required)' },
   { kind: 'other', label: 'Other' },
 ];
 

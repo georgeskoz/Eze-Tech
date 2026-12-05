@@ -166,7 +166,21 @@ export class TechniciansController {
     return { removed: true, storagePath: r[0]!.storage_path };
   }
 
-  /** Ask for review. Needs a name, at least one skill, a way of working, and a government ID. */
+  /** Documents every technician must provide (admin setting; Georges chose photo ID + police check, Dec 2026). */
+  private async requiredDocs(): Promise<string[]> {
+    const [r] = await this.sql<{ value: unknown }[]>`select value from public.platform_settings where key = 'technician_required_documents'`;
+    return Array.isArray(r?.value) ? (r.value as string[]) : ['government_id', 'police_check'];
+  }
+
+  private missingDocs(p: { documents: { kind: string; status: string }[] }, required: string[]) {
+    const label: Record<string, string> = {
+      government_id: 'a photo of your government ID', police_check: 'a police background check',
+      insurance: 'proof of liability insurance', certification: 'a certification',
+    };
+    return required.filter((k) => !p.documents.some((d) => d.kind === k && d.status !== 'rejected')).map((k) => label[k] ?? k);
+  }
+
+  /** Ask for review. Needs a name, at least one skill, and the required documents. */
   @Post('me/submit')
   @Roles('technician')
   async submit(@CurrentUser() user: AuthUser) {
@@ -174,7 +188,7 @@ export class TechniciansController {
     const missing: string[] = [];
     if (!p.full_name || p.full_name.trim().length < 2) missing.push('your full name');
     if (p.skills.length === 0) missing.push('at least one skill');
-    if (!p.documents.some((d) => d.kind === 'government_id' && d.status !== 'rejected')) missing.push('a photo of your government ID');
+    missing.push(...this.missingDocs(p, await this.requiredDocs()));
     if (missing.length) throw new BadRequestException(`Please add ${missing.join(', ')}`);
     if (p.status === 'approved') return p;
     if (p.status === 'suspended') throw new ConflictException('Your account is suspended. Please contact support.');
@@ -198,6 +212,8 @@ export class TechniciansController {
   @Post(':id/approve')
   @Roles('admin')
   async approve(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    const missing = this.missingDocs(await this.profileOf(id), await this.requiredDocs());
+    if (missing.length) throw new ConflictException(`Can't approve yet: missing ${missing.join(', ')}`);
     const r = await this.sql.begin(async (tx) => {
       const u = await tx`update public.technicians set status = 'approved', approved_at = now(), reviewed_at = now(),
                            reviewed_by = ${user.id}::uuid, review_note = null

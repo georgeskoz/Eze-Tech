@@ -107,6 +107,8 @@ insert into public.platform_settings (key, value) values
   ('technician_share_percent', '70'),
   ('commission_percent', '30'),
   ('payment_methods', '["card"]'),
+  -- Documents a technician must provide before approval (Georges, Dec 2026: photo ID + police check).
+  ('technician_required_documents', '["government_id", "police_check"]'),
   ('company_legal_name', '"Eze-Tech Inc. (TODO legal name)"'),
   ('company_address', '"TODO address"'),
   ('company_billing_email', '"billing@eze-tech.net"'),

@@ -96,6 +96,10 @@ describe.skipIf(!url)('API', () => {
   it('a pending technician cannot go online; admin approves them', async () => {
     await request(app.getHttpServer()).post('/technicians/me/online').set(await auth('pending')).send({ online: true }).expect(409);
     await request(app.getHttpServer()).post(`/technicians/${ids.pending}/approve`).set(await auth('customer')).expect(403);
+    // approval needs the required documents (photo ID + police check)
+    await request(app.getHttpServer()).post(`/technicians/${ids.tech}/approve`).set(await auth('admin')).expect(409);
+    await sql`insert into technician_documents (technician_id, kind, storage_path) values
+      (${ids.tech}, 'government_id', ${ids.tech + '/id.jpg'}), (${ids.tech}, 'police_check', ${ids.tech + '/police.pdf'})`;
     await request(app.getHttpServer()).post(`/technicians/${ids.tech}/approve`).set(await auth('admin')).expect(201);
   });
 
@@ -286,6 +290,7 @@ describe.skipIf(!url)('API', () => {
     const empty = await request(s).post('/technicians/me/submit').set(await auth('pending')).expect(400);
     expect(empty.body.message).toContain('at least one skill');
     expect(empty.body.message).toContain('government ID');
+    expect(empty.body.message).toContain('police background check');
 
     await request(s).put('/technicians/me/profile').set(await auth('pending'))
       .send({ fullName: 'Pat Pending', offersOnsite: false, offersRemote: false, serviceRadiusKm: 20, skills: [] }).expect(400);
@@ -312,6 +317,10 @@ describe.skipIf(!url)('API', () => {
       .send({ kind: 'government_id', storagePath: `${ids.pending}/id-front.jpg`, fileName: 'id-front.jpg' }).expect(201);
     await request(s).post('/technicians/me/documents').set(await auth('pending'))
       .send({ kind: 'government_id', storagePath: `${ids.pending}/id-front.jpg` }).expect(409);
+    // the police check is required too (Georges' rule)
+    expect((await request(s).post('/technicians/me/submit').set(await auth('pending')).expect(400)).body.message).toBe('Please add a police background check');
+    await request(s).post('/technicians/me/documents').set(await auth('pending'))
+      .send({ kind: 'police_check', storagePath: `${ids.pending}/police.pdf`, fileName: 'police.pdf' }).expect(201);
     const submitted = await request(s).post('/technicians/me/submit').set(await auth('pending')).expect(201);
     expect(submitted.body.submitted_at).toBeTruthy();
 
@@ -319,7 +328,7 @@ describe.skipIf(!url)('API', () => {
     await request(s).get('/technicians?status=pending_review').set(await auth('customer')).expect(403);
     const queue = await request(s).get('/technicians?status=pending_review').set(await auth('admin')).expect(200);
     expect(queue.body.map((t: { id: string }) => t.id)).toContain(ids.pending);
-    expect(queue.body.find((t: { id: string }) => t.id === ids.pending).documents[0]).toMatchObject({ id: doc.body.id, kind: 'government_id' });
+    expect(queue.body.find((t: { id: string }) => t.id === ids.pending).documents.map((d: { kind: string }) => d.kind).sort()).toEqual(['government_id', 'police_check']);
 
     // rejected with a reason the technician can read; they fix it and resubmit
     await request(s).post(`/technicians/${ids.pending}/reject`).set(await auth('admin')).send({ note: 'ID photo is blurry' }).expect(201);
@@ -327,6 +336,8 @@ describe.skipIf(!url)('API', () => {
     expect(mine.body).toMatchObject({ status: 'rejected', review_note: 'ID photo is blurry' });
     await request(s).post('/technicians/me/online').set(await auth('pending')).send({ online: true }).expect(409);
     await request(s).delete(`/technicians/me/documents/${doc.body.id}`).set(await auth('pending')).expect(200);
+    // an admin can't approve while the ID is missing
+    expect((await request(s).post(`/technicians/${ids.pending}/approve`).set(await auth('admin')).expect(409)).body.message).toContain('government ID');
     await request(s).post('/technicians/me/documents').set(await auth('pending'))
       .send({ kind: 'government_id', storagePath: `${ids.pending}/id-front-2.jpg` }).expect(201);
     expect((await request(s).post('/technicians/me/submit').set(await auth('pending')).expect(201)).body.status).toBe('pending_review');
