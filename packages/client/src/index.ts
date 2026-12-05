@@ -1,6 +1,6 @@
 import type { DeliveryMode, JobStatus, MatchMode } from '@eze/shared';
 import type { InvoiceRow } from './invoice.js';
-import { i18n, locale } from './i18n.js';
+import { i18n, locale, t } from './i18n.js';
 export type { DeliveryMode, JobStatus, MatchMode } from '@eze/shared';
 export * from './invoice.js';
 export * from './i18n.js';
@@ -297,7 +297,8 @@ export interface Dispute {
   status: 'open' | 'resolved';
   outcome: DisputeOutcome | null;
   refund_cents: number | null;
-  refund_status: 'none' | 'pending' | 'done';
+  refund_status: 'none' | 'pending' | 'done' | 'failed';
+  refund_error?: string | null;
   resolution_note: string | null;
   created_at: string;
   resolved_at: string | null;
@@ -328,6 +329,62 @@ export interface SavedAddress {
   lng: number;
 }
 
+/** What the app needs to hold the total on the customer's card with Stripe's card form (PaymentSheet). */
+export type PaymentPrep =
+  | { enabled: false; subtotal: number; tax: number; total: number; currency: string }
+  | { enabled: true; alreadyAuthorized: true; subtotal: number; tax: number; total: number; currency: string }
+  | {
+      enabled: true;
+      alreadyAuthorized: false;
+      subtotal: number;
+      tax: number;
+      total: number;
+      currency: string;
+      publishableKey: string;
+      customerId: string;
+      customerSessionClientSecret: string;
+      paymentIntentClientSecret: string;
+      paymentIntentId: string;
+    };
+export type PaymentStatus = 'requires_payment' | 'authorized' | 'captured' | 'released' | 'failed' | 'refunded' | 'partially_refunded';
+export interface PaymentSummary {
+  enabled: boolean;
+  status: PaymentStatus;
+  total_cents: number | null;
+  tax_cents: number | null;
+  currency: string | null;
+  refunded_cents: number;
+  payout_cents?: number | null;
+  payout_status?: 'none' | 'waiting' | 'done' | 'failed';
+  payout_reversed_cents?: number;
+}
+export interface PayoutStatus {
+  enabled: boolean;
+  started: boolean;
+  ready: boolean;
+  requirementsDue: boolean;
+  waiting_cents: number;
+  waiting_jobs: number;
+}
+export interface AdminPaymentRow {
+  job_id: string;
+  title: string;
+  job_status: JobStatus;
+  status: PaymentStatus;
+  amount_cents: number;
+  tax_cents: number;
+  currency: string;
+  refunded_cents: number;
+  transfer_status: 'none' | 'waiting' | 'done' | 'failed';
+  transfer_amount_cents: number | null;
+  transfer_reversed_cents: number;
+  last_error: string | null;
+  updated_at: string;
+  customer_name: string | null;
+  technician_name: string | null;
+  payouts_ready: boolean | null;
+}
+
 /** Typed client for the Eze-Tech API. getToken returns the Supabase access token of the signed-in user. */
 export function createApi(baseUrl: string, getToken: () => Promise<string | null>) {
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -342,7 +399,8 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     });
     const text = await res.text();
     const data = text ? JSON.parse(text) : null;
-    if (!res.ok) throw new ApiError(res.status, data?.message ?? res.statusText, data);
+    // Server messages are in English; show them in the app's language when we have a translation.
+    if (!res.ok) throw new ApiError(res.status, t(String(data?.message ?? res.statusText)), data);
     return data as T;
   }
 
@@ -377,6 +435,10 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
         call<Job>('POST', '/jobs', input),
       get: (id: string) => call<Job>('GET', `/jobs/${id}`),
       submit: (id: string) => call<{ job: Job; dispatch: string }>('POST', `/jobs/${id}/submit`),
+      /** Hold the total on the customer's card before sending the request (card only, charged when the job is done). */
+      preparePayment: (id: string) => call<PaymentPrep>('POST', `/jobs/${id}/payment`),
+      checkPayment: (id: string) => call<{ status: PaymentStatus | 'off' | null }>('POST', `/jobs/${id}/payment/check`),
+      payment: (id: string) => call<PaymentSummary>('GET', `/jobs/${id}/payment`),
       candidates: (id: string) => call<Candidate[]>('GET', `/jobs/${id}/candidates`),
       pick: (id: string, technicianId: string) => call<{ offerId: string; expiresAt: string }>('POST', `/jobs/${id}/pick`, { technicianId }),
       cancel: (id: string, reason?: string) => call<Job>('POST', `/jobs/${id}/cancel`, { reason }),
@@ -422,6 +484,10 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       addDocument: (input: { kind: DocumentKind; storagePath: string; fileName?: string }) => call<{ id: string }>('POST', '/technicians/me/documents', input),
       removeDocument: (id: string) => call<{ removed: boolean; storagePath: string }>('DELETE', `/technicians/me/documents/${id}`),
       submitForReview: () => call<TechnicianProfile>('POST', '/technicians/me/submit'),
+      payouts: () => call<PayoutStatus>('GET', '/payouts'),
+      /** Stripe-hosted payout setup page; open it in the phone's browser, not inside the app. */
+      payoutSetup: (country: 'CA' | 'US') => call<{ url: string }>('POST', '/payouts/setup', { country }),
+      payoutDashboard: () => call<{ url: string }>('POST', '/payouts/dashboard'),
     },
     admin: {
       technicians: (status?: TechnicianStatus) => call<TechnicianProfile[]>('GET', `/technicians${status ? `?status=${status}` : ''}`),
@@ -436,6 +502,8 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       resolveDispute: (id: string, input: { outcome: DisputeOutcome; refundCents?: number; note: string }) =>
         call<Dispute>('POST', `/admin/disputes/${id}/resolve`, input),
       customers: (q?: string) => call<AdminCustomerRow[]>('GET', `/admin/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+      payments: (view: 'attention' | 'all' = 'attention') => call<AdminPaymentRow[]>('GET', `/admin/payments?view=${view}`),
+      retryPayments: () => call<{ released: number; captured: number; paid: number; refunded: number }>('POST', '/admin/payments/retry'),
       blockCustomer: (id: string, blocked: boolean, note?: string) =>
         call<{ id: string; is_blocked: boolean }>('POST', `/admin/customers/${id}/block`, { blocked, note }),
     },

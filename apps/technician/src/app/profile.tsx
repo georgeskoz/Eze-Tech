@@ -1,6 +1,6 @@
 import type { SkillCategory, TechnicianProfile } from '@eze/client';
 import { BRAND, DOCUMENT_KINDS, t } from '@eze/client';
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { LanguagePicker } from '@/lib/i18n';
@@ -143,6 +143,8 @@ export default function Profile() {
         <Button label={profile.submitted_at && profile.status === 'pending_review' ? t('Send again for review') : t('Send for review')} busy={busy === 'submit'}
           onPress={() => run('submit', async () => { await save(); await api.technician.submitForReview(); }, 'Sent! We will let you know once you are approved.')} />
       )}
+      <Title>{t('Getting paid')}</Title>
+      <Button label={t('Payouts')} variant="secondary" onPress={() => router.push('/payouts')} />
       <Title>{t('Language')}</Title>
       <LanguagePicker />
       <Title>{t('Account')}</Title>

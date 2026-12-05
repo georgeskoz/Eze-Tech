@@ -4,6 +4,7 @@ import { canTransition, estimateEtaMinutes, type JobStatus } from '@eze/shared';
 import type { AuthUser } from '../auth/auth.guard.js';
 import { DISPATCH_CONFIG, SQL } from '../common/tokens.js';
 import { LegalService } from '../legal/legal.controller.js';
+import { PaymentsService } from '../payments/payments.service.js';
 
 export interface JobRow {
   id: string;
@@ -80,6 +81,7 @@ export class JobsService {
     @Inject(SQL) private readonly sql: Sql,
     @Inject(DISPATCH_CONFIG) private readonly cfg: DispatchConfig,
     @Inject(LegalService) private readonly legal: LegalService,
+    @Inject(PaymentsService) private readonly payments: PaymentsService,
   ) {}
 
   private async load(id: string): Promise<JobRow> {
@@ -190,6 +192,8 @@ export class JobsService {
     const job = await this.load(id);
     if (job.customer_id !== user.id && user.role !== 'admin') throw new NotFoundException('Job not found');
     if (job.status !== 'draft') throw new ConflictException(`Job is ${job.status}`);
+    // Card only: the total is held on the customer's card before any technician is rung.
+    await this.payments.requireHold(id);
     await asActor(this.sql, user.id, (tx) => tx`update public.jobs set status = 'searching' where id = ${id}::uuid and status = 'draft'`);
     const outcome = job.match_mode === 'auto' ? await dispatchNext(this.sql, id, this.cfg) : { kind: 'customer_picks' as const };
     return { job: await this.load(id), dispatch: outcome.kind };
@@ -238,6 +242,7 @@ export class JobsService {
         await tx`update public.technicians set jobs_cancelled_by_tech = jobs_cancelled_by_tech + 1 where id = ${user.id}::uuid`;
       }
     });
+    await this.payments.releaseQuietly(id); // nothing is charged for a cancelled job
     return this.load(id);
   }
 
@@ -290,6 +295,7 @@ export class JobsService {
                          where id = ${id}::uuid and status = ${job.status}::public.job_status`;
       if (r.count === 0) throw new ConflictException('Job changed, please refresh');
     });
+    if (to === 'completed') await this.payments.afterCompleted(id); // charge the card, then pay the technician
     return this.load(id);
   }
 

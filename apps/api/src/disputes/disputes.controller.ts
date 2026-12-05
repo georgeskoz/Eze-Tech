@@ -3,12 +3,13 @@ import type { Sql } from '@eze/db';
 import { z } from 'zod';
 import { CurrentUser, Roles, type AuthUser } from '../auth/auth.guard.js';
 import { SQL } from '../common/tokens.js';
+import { PaymentsService } from '../payments/payments.service.js';
 import { parse } from '../common/zod.js';
 
 export const DISPUTE_REASONS = ['not_fixed', 'damage', 'overcharged', 'no_show', 'behaviour', 'other'] as const;
 /** Problems can be reported on jobs that have ended, for this many days. */
 const WINDOW_DAYS = 14;
-const ENDED = ['completed', 'paid', 'cancelled'];
+const ENDED = ['completed', 'paid', 'reviewed', 'cancelled'];
 
 const Open = z.object({ reason: z.enum(DISPUTE_REASONS), details: z.string().trim().min(10).max(2000) });
 const Resolve = z
@@ -20,10 +21,13 @@ const Resolve = z
   .refine((v) => v.outcome !== 'refund_partial' || v.refundCents != null, { message: 'Partial refund needs an amount', path: ['refundCents'] });
 const ListQuery = z.object({ status: z.enum(['open', 'resolved']).default('open') });
 
-/** "Report a problem" on a job, and the admin's decision. Refunds are recorded as pending until Stripe is connected. */
+/** "Report a problem" on a job, and the admin's decision. A refund decision is sent to the customer's card through Stripe. */
 @Controller()
 export class DisputesController {
-  constructor(@Inject(SQL) private readonly sql: Sql) {}
+  constructor(
+    @Inject(SQL) private readonly sql: Sql,
+    @Inject(PaymentsService) private readonly payments: PaymentsService,
+  ) {}
 
   private async party(jobId: string, user: AuthUser) {
     const [job] = await this.sql<{ id: string; customer_id: string; assigned_technician_id: string | null; status: string; updated_at: Date }[]>`
@@ -70,7 +74,7 @@ export class DisputesController {
   async list(@Query() query: unknown) {
     const { status } = parse(ListQuery, query);
     return this.sql`
-      select d.id, d.job_id, d.opener_role, d.reason, d.details, d.status, d.outcome, d.refund_cents, d.refund_status,
+      select d.id, d.job_id, d.opener_role, d.reason, d.details, d.status, d.outcome, d.refund_cents, d.refund_status, d.refund_error,
              d.resolution_note, d.created_at, d.resolved_at, j.title as job_title, j.status as job_status,
              j.price_cents, j.currency, o.full_name as opened_by_name, r.full_name as resolved_by_name
       from public.job_disputes d join public.jobs j on j.id = d.job_id
@@ -84,7 +88,7 @@ export class DisputesController {
   @Roles('admin')
   async resolve(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Body() body: unknown) {
     const { outcome, refundCents, note } = parse(Resolve, body);
-    return this.sql.begin(async (tx) => {
+    const resolved = await this.sql.begin(async (tx) => {
       const [d] = await tx<{ price_cents: number | null; status: string }[]>`
         select j.price_cents, d.status from public.job_disputes d join public.jobs j on j.id = d.job_id where d.id = ${id}::uuid for update of d`;
       if (!d) throw new NotFoundException('Problem report not found');
@@ -100,7 +104,13 @@ export class DisputesController {
          returning id, status, outcome, refund_cents, refund_status, resolution_note, resolved_at`;
       await tx`insert into public.audit_log (actor_id, action, entity, entity_id, details)
                values (${user.id}::uuid, 'resolve', 'dispute', ${id}, ${tx.json({ outcome, refund_cents: refund })})`;
-      return r;
+      return r as { id: string; refund_status: string } & Record<string, unknown>;
     });
+    // Send the money back on the customer's card right away (the payments sweep retries if Stripe is unreachable).
+    if (resolved.refund_status === 'pending' && this.payments.enabled) {
+      const status = await this.payments.refundDispute(id);
+      return { ...resolved, refund_status: status ?? resolved.refund_status };
+    }
+    return resolved;
   }
 }

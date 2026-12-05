@@ -23,7 +23,7 @@ export function keysIn(src: string): string[] {
   const lit = /\bt\(\s*(['"])((?:\\.|(?!\1).)*)\1/g;
   for (const m of src.matchAll(lit)) keys.push(m[2]!.replace(/\\(['"\\])/g, '$1'));
   // const STATUS_TEXT = { a: '...', ... } / LEVELS = ['', 'Basic', ...] / OUTCOME_TEXT, and 'done' messages passed to run().
-  for (const block of src.matchAll(/const (?:STATUS_TEXT|OUTCOME_TEXT|LEVELS)[^=]*=\s*[[{]([\s\S]*?)[\]}];/g)) {
+  for (const block of src.matchAll(/const (?:STATUS_TEXT|OUTCOME_TEXT|PAYMENT_TEXT|LEVELS)[^=]*=\s*[[{]([\s\S]*?)[\]}];/g)) {
     for (const v of block[1]!.matchAll(/'([^']*)'(?!\s*:)/g)) if (v[1]) keys.push(v[1]);
   }
   for (const m of src.matchAll(/run\([^;]*?,\s*(['"])((?:\\.|(?!\1).)+)\1\)/g)) keys.push(m[2]!);
@@ -40,7 +40,16 @@ const fromClient = [
   ' (required)',
 ];
 
-const all = new Set<string>([...sources.flatMap((d) => files(join(root, d))).flatMap((f) => keysIn(readFileSync(f, 'utf8'))), ...fromClient]);
+/** Error messages the API sends back; the apps show them through t(), so they need French too. */
+export function serverMessagesIn(src: string): string[] {
+  const out: string[] = [];
+  for (const m of src.matchAll(/(?:Exception|PaymentRequired)\(\s*'((?:\\.|[^'\\])*)'/g)) out.push(m[1]!.replace(/\\(['"\\])/g, '$1'));
+  for (const m of src.matchAll(/\bmessage: '([^']+)'/g)) out.push(m[1]!);
+  return out;
+}
+const fromServer = files(join(root, 'apps/api/src')).flatMap((f) => serverMessagesIn(readFileSync(f, 'utf8')));
+
+const all = new Set<string>([...fromServer, ...sources.flatMap((d) => files(join(root, d))).flatMap((f) => keysIn(readFileSync(f, 'utf8'))), ...fromClient]);
 
 describe('French translations', () => {
   it('cover every app string', () => {

@@ -5,6 +5,7 @@ import { router, Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { AiHelper } from '@/lib/AiHelper';
+import { holdCard } from '@/lib/pay';
 import { registerForPush } from '@/lib/push';
 import { api } from '@/lib/supabase';
 import { Body, Button, Field, Screen, Title } from '@/lib/ui';
@@ -13,7 +14,7 @@ import { useWhereAmI } from '@/lib/useWhereAmI';
 
 /**
  * Phase 1 home: pick a category and a fixed-price service, choose on-site or remote help, and request it.
- * Payment is by card in the app only (Phase 3 adds the Stripe card step before the request goes out).
+ * Payment is by card in the app only: the total is held on the card before the request goes out (lib/pay.ts).
  * The AI helper (top) suggests safe quick fixes and the right service first. TODO: saved addresses, photos.
  */
 export default function Home() {
@@ -102,6 +103,15 @@ export default function Home() {
         aiSummary: ai && ai.service?.id === service.id ? ai.summary : undefined,
         aiSelfHelpShown: !!ai,
       });
+      // Card only: hold the total on the card first. Charged only when the customer confirms the job is done.
+      const held = await holdCard(job.id).catch(async (e) => {
+        await api.jobs.cancel(job.id, 'Card not added').catch(() => {});
+        throw e;
+      });
+      if (!held) {
+        await api.jobs.cancel(job.id, 'Card not added').catch(() => {});
+        return;
+      }
       await api.jobs.submit(job.id);
       router.push({ pathname: '/job/[id]', params: { id: job.id } });
     } catch (e) {
