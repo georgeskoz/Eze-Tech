@@ -105,6 +105,7 @@ export interface ActiveJob {
   status: JobStatus;
   title: string;
   description: string | null;
+  ai_summary: string | null;
   delivery_mode: DeliveryMode;
   address_text: string | null;
   lat: number | null;
@@ -114,6 +115,16 @@ export interface ActiveJob {
   payout_cents: number | null;
   customer_first_name: string | null;
   business_name: string | null;
+}
+
+/** What the AI helper suggests before booking. */
+export interface TriageSuggestion {
+  summary: string;
+  self_help_steps: string[];
+  service_slug: string | null;
+  delivery_mode: DeliveryMode | null;
+  safety_warning: string | null;
+  service: { id: string; slug: string; name: string; priceCents: number | null; currency: string | null; deliveryModes: DeliveryMode[] } | null;
 }
 
 export type DocumentKind = 'government_id' | 'certification' | 'insurance' | 'police_check' | 'other';
@@ -202,6 +213,7 @@ export interface CurrentOffer {
   delivery_mode: DeliveryMode;
   price_cents: number | null;
   currency: string;
+  ai_summary?: string | null;
   /** What the technician earns from this job (their share of the pre-tax price). */
   payout_cents: number | null;
 }
@@ -227,6 +239,10 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
   return {
     health: () => call<{ ok: boolean }>('GET', '/health'),
     skills: () => call<SkillCategory[]>('GET', '/skills'),
+    assist: {
+      triage: (input: { description: string; lat: number; lng: number; countryCode?: string; language?: 'en' | 'fr' }) =>
+        call<TriageSuggestion>('POST', '/assist/triage', input),
+    },
     catalog: (where: { lat: number; lng: number; countryCode?: string; regionCode?: string }) =>
       call<Catalog>('GET', `/catalog?lat=${where.lat}&lng=${where.lng}${where.countryCode ? `&country=${where.countryCode}` : ''}${where.regionCode ? `&region=${encodeURIComponent(where.regionCode)}` : ''}`),
     legal: {
@@ -247,7 +263,7 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       forJob: (jobId: string) => call<InvoiceRow>('GET', `/jobs/${jobId}/invoice`),
     },
     jobs: {
-      create: (input: { serviceId: string; deliveryMode: DeliveryMode; description?: string; lat: number; lng: number; countryCode?: string; regionCode?: string; organizationId?: string; addressText?: string; matchMode: MatchMode }) =>
+      create: (input: { serviceId: string; deliveryMode: DeliveryMode; description?: string; lat: number; lng: number; countryCode?: string; regionCode?: string; organizationId?: string; addressText?: string; matchMode: MatchMode; aiSummary?: string; aiSelfHelpShown?: boolean }) =>
         call<Job>('POST', '/jobs', input),
       get: (id: string) => call<Job>('GET', `/jobs/${id}`),
       submit: (id: string) => call<{ job: Job; dispatch: string }>('POST', `/jobs/${id}/submit`),

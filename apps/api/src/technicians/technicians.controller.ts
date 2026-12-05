@@ -44,7 +44,7 @@ export class TechniciansController {
   @Roles('technician')
   async currentOffer(@CurrentUser() user: AuthUser) {
     const [o] = await this.sql`
-      select o.id, o.job_id, o.expires_at, o.eta_minutes, o.distance_m, j.title, j.description, j.address_text,
+      select o.id, o.job_id, o.expires_at, o.eta_minutes, o.distance_m, j.title, j.description, j.ai_summary, j.address_text,
              j.delivery_mode, j.price_cents, j.currency,
              -- what the technician earns: their share of the pre-tax price (70%)
              round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int as payout_cents
@@ -58,7 +58,7 @@ export class TechniciansController {
   @Roles('technician')
   async activeJob(@CurrentUser() user: AuthUser) {
     const [j] = await this.sql`
-      select j.id, j.status, j.title, j.description, j.delivery_mode, j.address_text, j.price_cents, j.currency,
+      select j.id, j.status, j.title, j.description, j.ai_summary, j.delivery_mode, j.address_text, j.price_cents, j.currency,
              extensions.st_y(j.location::extensions.geometry) as lat, extensions.st_x(j.location::extensions.geometry) as lng,
              split_part(coalesce(p.full_name, ''), ' ', 1) as customer_first_name, o.legal_name as business_name,
              round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int as payout_cents,

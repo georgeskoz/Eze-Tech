@@ -17,6 +17,9 @@ const CreateJob = z.object({
   organizationId: z.uuid().optional(),
   addressText: z.string().max(300).optional(),
   matchMode: z.enum(['auto', 'customer_pick']).default('customer_pick'),
+  /** The AI helper's one-line summary for the technician, when the customer used it. */
+  aiSummary: z.string().trim().max(500).optional(),
+  aiSelfHelpShown: z.boolean().optional(),
 });
 const Where = z.object({
   lat: z.coerce.number().min(-90).max(90),

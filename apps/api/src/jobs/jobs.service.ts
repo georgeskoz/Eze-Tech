@@ -48,6 +48,8 @@ export interface CreateJobInput {
   organizationId?: string;
   addressText?: string;
   matchMode: 'auto' | 'customer_pick';
+  aiSummary?: string;
+  aiSelfHelpShown?: boolean;
 }
 
 interface ServiceRow {
@@ -163,13 +165,15 @@ export class JobsService {
     }
     const [row] = await this.sql<{ id: string }[]>`
       insert into public.jobs (customer_id, organization_id, service_id, category_id, market_id, tax_country_code, tax_region_code,
-                               title, description, required_skill_ids, delivery_mode, price_cents, currency, location, address_text, match_mode)
+                               title, description, required_skill_ids, delivery_mode, price_cents, currency, location, address_text, match_mode,
+                               ai_summary, ai_self_help_shown)
       values (${user.id}::uuid, ${input.organizationId ?? null}::uuid, ${service.id}::uuid, ${service.category_id}::uuid, ${market.id}::uuid,
               ${market.country_code}, ${market.region ?? input.regionCode?.toUpperCase() ?? null}, ${input.title ?? service.name},
               ${input.description ?? null}, ${service.required_skill_ids}::uuid[], ${input.deliveryMode}::public.delivery_mode,
               ${service.price_cents}, ${service.currency!},
               extensions.st_setsrid(extensions.st_makepoint(${input.lng}, ${input.lat}), 4326)::extensions.geography,
-              ${input.deliveryMode === 'onsite' ? (input.addressText ?? null) : null}, ${input.matchMode}::public.match_mode)
+              ${input.deliveryMode === 'onsite' ? (input.addressText ?? null) : null}, ${input.matchMode}::public.match_mode,
+              ${input.aiSummary ?? null}, ${input.aiSelfHelpShown ?? false})
       returning id`;
     return this.load(row!.id);
   }

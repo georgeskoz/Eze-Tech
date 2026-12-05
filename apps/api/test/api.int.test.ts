@@ -45,7 +45,24 @@ describe.skipIf(!url)('API', () => {
               select ${ids.tech}::uuid, id, 3 from skills where slug in ('wifi', 'routers', 'windows')`;
     await sql`update technicians set offers_remote = true where id = ${ids.tech}`;
 
-    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const { AI_TRIAGE } = await import('../src/common/tokens.js');
+    // Fake AI: no network calls in tests. It echoes what it was given so the test can check the wiring.
+    const fakeAi = {
+      calls: [] as { description: string; services: { slug: string }[]; city: string | null }[],
+      async triage(input: { description: string; services: { slug: string }[]; city: string | null }) {
+        fakeAi.calls.push(input);
+        if (input.description.includes('smoke')) {
+          return { result: { summary: 'Laptop smells of smoke.', self_help_steps: [], service_slug: 'not-a-real-service', delivery_mode: 'remote' as const, safety_warning: 'Unplug it and stop using it.' }, usage: { model: 'fake', inputTokens: 10, outputTokens: 5 } };
+        }
+        return {
+          result: { summary: 'Wi-Fi keeps dropping in the bedroom.', self_help_steps: ['Restart the router', 'Move the router higher', 'Forget and rejoin the network', 'Update the router', 'Fifth step is cut'],
+                    service_slug: 'wifi-setup', delivery_mode: 'remote' as const, safety_warning: null },
+          usage: { model: 'fake', inputTokens: 100, outputTokens: 50 },
+        };
+      },
+    };
+    (globalThis as { fakeAi?: typeof fakeAi }).fakeAi = fakeAi;
+    const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(AI_TRIAGE).useValue(fakeAi).compile();
     app = mod.createNestApplication();
     await app.init();
   });
@@ -355,5 +372,38 @@ describe.skipIf(!url)('API', () => {
     // suspending takes them offline at once
     await request(s).post(`/technicians/${ids.pending}/suspend`).set(await auth('admin')).send({ note: 'Customer complaint under review' }).expect(201);
     expect((await sql`select is_online, status from technicians where id = ${ids.pending}`)[0]).toEqual({ is_online: false, status: 'suspended' });
+  });
+
+  it('AI helper: suggests safe steps and a real local service; limits use; the summary goes to the technician', async () => {
+    const s = app.getHttpServer();
+    const fake = (globalThis as { fakeAi?: { calls: { description: string; services: { slug: string }[]; city: string | null }[] } }).fakeAi!;
+    const ottawa = { lat: 45.4215, lng: -75.6972, countryCode: 'CA' };
+    await request(s).post('/assist/triage').set(await auth('tech')).send({ description: 'My wifi keeps dropping', ...ottawa }).expect(403);
+    await request(s).post('/assist/triage').set(await auth('customer')).send({ description: 'wifi', ...ottawa }).expect(400);
+
+    const r = await request(s).post('/assist/triage').set(await auth('customer')).send({ description: 'My wifi keeps dropping in the bedroom', ...ottawa }).expect(201);
+    // the AI only sees services offered here, with the city name
+    expect(fake.calls.at(-1)!.city).toBe('Ottawa');
+    expect(fake.calls.at(-1)!.services.map((x) => x.slug)).toContain('windows-install');
+    // Wi-Fi setup is on-site only, so a "remote" suggestion is corrected; steps are capped at 4
+    expect(r.body).toMatchObject({ service_slug: 'wifi-setup', delivery_mode: 'onsite', safety_warning: null, service: { slug: 'wifi-setup', priceCents: 9900, currency: 'cad' } });
+    expect(r.body.self_help_steps).toHaveLength(4);
+
+    // a made-up service is dropped; the safety warning is kept
+    const smoke = await request(s).post('/assist/triage').set(await auth('customer')).send({ description: 'Laptop smells like smoke when charging', ...ottawa }).expect(201);
+    expect(smoke.body).toMatchObject({ service_slug: null, service: null, delivery_mode: null, safety_warning: 'Unplug it and stop using it.' });
+
+    // Booking with the suggestion: the technician sees the AI summary on the ring and on the job card.
+    const job = await request(s).post('/jobs').set(await auth('customer'))
+      .send({ serviceId: r.body.service.id, ...ottawa, description: 'My wifi keeps dropping in the bedroom', aiSummary: r.body.summary, aiSelfHelpShown: true }).expect(201);
+    expect((await sql`select ai_summary, ai_self_help_shown from jobs where id = ${job.body.id}`)[0]).toEqual({ ai_summary: 'Wi-Fi keeps dropping in the bedroom.', ai_self_help_shown: true });
+    await request(s).post(`/jobs/${job.body.id}/cancel`).set(await auth('customer')).send({}).expect(201);
+
+    // usage is recorded (tokens only, never the text) and limited per person
+    const rows = await sql`select model, input_tokens, ok from ai_requests where user_id = ${ids.customer}`;
+    expect(rows).toHaveLength(2);
+    expect(JSON.stringify(rows)).not.toContain('wifi');
+    await sql`insert into ai_requests (user_id) select ${ids.customer}::uuid from generate_series(1, 8)`;
+    expect((await request(s).post('/assist/triage').set(await auth('customer')).send({ description: 'My wifi keeps dropping again', ...ottawa }).expect(429)).body.code).toBe('AI_LIMIT');
   });
 });
