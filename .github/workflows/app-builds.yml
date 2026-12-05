@@ -1,0 +1,55 @@
+# Builds the phone apps on Expo's servers (EAS Build). Start it from GitHub > Actions > "Phone app builds" > Run workflow.
+# Needs one repository secret: EXPO_TOKEN (an Expo access token). Nothing else secret is used here.
+# The first run creates each app's Expo project and a signing key stored by Expo.
+name: Phone app builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Which app
+        type: choice
+        options: [both, customer, technician]
+        default: both
+      profile:
+        description: "preview = test install file (APK); production = store build"
+        type: choice
+        options: [preview, production]
+        default: preview
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [customer, technician]
+    steps:
+      - name: Skip the app that was not chosen
+        if: inputs.app != 'both' && inputs.app != matrix.app
+        run: echo "skipping ${{ matrix.app }}"
+      - uses: actions/checkout@v4
+        if: inputs.app == 'both' || inputs.app == matrix.app
+      - uses: pnpm/action-setup@v4
+        if: inputs.app == 'both' || inputs.app == matrix.app
+      - uses: actions/setup-node@v4
+        if: inputs.app == 'both' || inputs.app == matrix.app
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: expo/expo-github-action@v8
+        if: inputs.app == 'both' || inputs.app == matrix.app
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+        if: inputs.app == 'both' || inputs.app == matrix.app
+      - name: Link the Expo project (first run creates it)
+        if: inputs.app == 'both' || inputs.app == matrix.app
+        working-directory: apps/${{ matrix.app }}
+        run: eas init --non-interactive --force
+      - name: Start the Android build on Expo
+        if: inputs.app == 'both' || inputs.app == matrix.app
+        working-directory: apps/${{ matrix.app }}
+        run: eas build --platform android --profile ${{ inputs.profile }} --non-interactive --no-wait
