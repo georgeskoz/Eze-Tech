@@ -277,6 +277,55 @@ export interface AdminCustomerRow {
   last_job_at: string | null;
 }
 
+export const DISPUTE_REASONS = {
+  not_fixed: 'The problem is not fixed',
+  damage: 'Something was damaged',
+  overcharged: 'I was charged the wrong amount',
+  no_show: 'Nobody showed up / customer was not there',
+  behaviour: 'Unprofessional behaviour',
+  other: 'Something else',
+} as const;
+export type DisputeReason = keyof typeof DISPUTE_REASONS;
+export type DisputeOutcome = 'refund_full' | 'refund_partial' | 'no_refund' | 'other';
+export interface Dispute {
+  id: string;
+  opener_role: 'customer' | 'technician';
+  reason: DisputeReason;
+  details: string;
+  status: 'open' | 'resolved';
+  outcome: DisputeOutcome | null;
+  refund_cents: number | null;
+  refund_status: 'none' | 'pending' | 'done';
+  resolution_note: string | null;
+  created_at: string;
+  resolved_at: string | null;
+}
+export interface AdminDispute extends Dispute {
+  job_id: string;
+  job_title: string;
+  job_status: JobStatus;
+  price_cents: number | null;
+  currency: string;
+  opened_by_name: string | null;
+  resolved_by_name: string | null;
+}
+export interface MyProfile {
+  id: string;
+  role: 'customer' | 'technician' | 'admin';
+  full_name: string | null;
+  phone: string | null;
+  email: string | null;
+  locale: 'en' | 'fr';
+  created_at: string;
+}
+export interface SavedAddress {
+  id: string;
+  label: string | null;
+  address_text: string;
+  lat: number;
+  lng: number;
+}
+
 /** Typed client for the Eze-Tech API. getToken returns the Supabase access token of the signed-in user. */
 export function createApi(baseUrl: string, getToken: () => Promise<string | null>) {
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -332,8 +381,19 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       setStatus: (id: string, status: JobStatus) => call<Job>('POST', `/jobs/${id}/status`, { status }),
       tracking: (id: string) => call<Tracking>('GET', `/jobs/${id}/tracking`),
       review: (id: string, rating: number, comment?: string) => call<Job>('POST', `/jobs/${id}/review`, { rating, comment }),
+      disputes: (id: string) => call<Dispute[]>('GET', `/jobs/${id}/disputes`),
+      reportProblem: (id: string, reason: DisputeReason, details: string) => call<Dispute>('POST', `/jobs/${id}/disputes`, { reason, details }),
       messages: (id: string, after?: number) => call<ChatThread>('GET', `/jobs/${id}/messages${after ? `?after=${after}` : ''}`),
       sendMessage: (id: string, body: string) => call<ChatMessage>('POST', `/jobs/${id}/messages`, { body }),
+    },
+    me: {
+      get: () => call<MyProfile>('GET', '/me'),
+      update: (input: { fullName: string; locale?: 'en' | 'fr' }) => call<MyProfile>('PUT', '/me', input),
+      addresses: () => call<SavedAddress[]>('GET', '/me/addresses'),
+      addAddress: (input: { label?: string; addressText: string; lat: number; lng: number }) => call<SavedAddress>('POST', '/me/addresses', input),
+      removeAddress: (id: string) => call<{ removed: boolean }>('DELETE', `/me/addresses/${id}`),
+      /** Deletes the account for good. Job and invoice records are kept without the name (tax law). */
+      deleteAccount: () => call<{ deleted: boolean }>('DELETE', '/me'),
     },
     devices: {
       register: (input: { token: string; platform: 'ios' | 'android' | 'web'; app: 'customer' | 'technician'; ringCapable?: boolean }) =>
@@ -370,6 +430,9 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
         call<AdminJobRow[]>('GET', `/admin/jobs?view=${view}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
       job: (id: string) => call<AdminJobDetail>('GET', `/admin/jobs/${id}`),
       cancelJob: (id: string, reason: string) => call<Job>('POST', `/jobs/${id}/cancel`, { reason }),
+      disputes: (status: 'open' | 'resolved' = 'open') => call<AdminDispute[]>('GET', `/admin/disputes?status=${status}`),
+      resolveDispute: (id: string, input: { outcome: DisputeOutcome; refundCents?: number; note: string }) =>
+        call<Dispute>('POST', `/admin/disputes/${id}/resolve`, input),
       customers: (q?: string) => call<AdminCustomerRow[]>('GET', `/admin/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`),
       blockCustomer: (id: string, blocked: boolean, note?: string) =>
         call<{ id: string; is_blocked: boolean }>('POST', `/admin/customers/${id}/block`, { blocked, note }),

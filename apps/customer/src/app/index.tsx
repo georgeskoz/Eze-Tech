@@ -1,12 +1,12 @@
-import type { Catalog, Category, Organization, Service, TriageSuggestion } from '@eze/client';
+import type { Catalog, Category, Organization, SavedAddress, Service, TriageSuggestion } from '@eze/client';
 import { BRAND, formatPrice } from '@eze/client';
 import type { DeliveryMode } from '@eze/shared';
-import { router, Stack } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { router, Stack, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { AiHelper } from '@/lib/AiHelper';
-import { registerForPush, unregisterPush } from '@/lib/push';
-import { api, supabase } from '@/lib/supabase';
+import { registerForPush } from '@/lib/push';
+import { api } from '@/lib/supabase';
 import { Body, Button, Field, Screen, Title } from '@/lib/ui';
 import { useTermsGate } from '@/lib/useTermsGate';
 import { useWhereAmI } from '@/lib/useWhereAmI';
@@ -29,11 +29,29 @@ export default function Home() {
   const [autoMatch, setAutoMatch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ai, setAi] = useState<TriageSuggestion | null>(null);
+  const [saved, setSaved] = useState<SavedAddress[]>([]);
+  /** null = where I am now; otherwise a saved address id. */
+  const [placeId, setPlaceId] = useState<string | null>(null);
+  const [addressText, setAddressText] = useState('');
 
   useEffect(() => {
     api.organizations.mine().then((o) => setOrgs(o.filter((x) => x.can_request))).catch(() => {});
     registerForPush().catch(() => {});
   }, []);
+  // Saved addresses can change on the account screen, so reload them whenever home comes back into view.
+  useFocusEffect(
+    useCallback(() => {
+      api.me.addresses().then((list) => {
+        setSaved(list);
+        setPlaceId((cur) => (cur && !list.some((a) => a.id === cur) ? null : cur));
+      }).catch(() => {});
+    }, []),
+  );
+
+  // Prefill the on-site address with the street the phone reports; the customer adds the apartment or buzzer.
+  useEffect(() => {
+    if (placeId === null && where?.street && !addressText) setAddressText(where.street);
+  }, [where, placeId, addressText]);
 
   // Prices and services follow the customer: whatever city they are in right now.
   useEffect(() => {
@@ -64,6 +82,10 @@ export default function Home() {
 
   async function request() {
     if (!service || !where) return;
+    const place = placeId ? saved.find((a) => a.id === placeId) : null;
+    if (mode === 'onsite' && !place && addressText.trim().length < 5) {
+      return Alert.alert('Where should the technician go?', 'Please type your address, with the apartment or buzzer number.');
+    }
     setBusy(true);
     try {
       const job = await api.jobs.create({
@@ -71,8 +93,9 @@ export default function Home() {
         deliveryMode: mode,
         description: details || undefined,
         matchMode: autoMatch ? 'auto' : 'customer_pick',
-        lat: where.lat,
-        lng: where.lng,
+        lat: mode === 'onsite' && place ? place.lat : where.lat,
+        lng: mode === 'onsite' && place ? place.lng : where.lng,
+        addressText: mode === 'onsite' ? (place ? place.address_text : addressText.trim()) : undefined,
         countryCode: where.countryCode,
         regionCode: where.regionCode,
         organizationId: forOrg ?? undefined,
@@ -134,6 +157,22 @@ export default function Home() {
                 <Pressable onPress={() => setMode('remote')} style={chip(mode === 'remote')}><Text>Remote support</Text></Pressable>
               </View>
             )}
+            {mode === 'onsite' && (
+              <>
+                <Body>Where should the technician go?</Body>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <Pressable onPress={() => setPlaceId(null)} style={chip(placeId === null)}><Text>Here</Text></Pressable>
+                  {saved.map((a) => (
+                    <Pressable key={a.id} onPress={() => setPlaceId(a.id)} style={chip(placeId === a.id)}><Text>{a.label ?? a.address_text}</Text></Pressable>
+                  ))}
+                </View>
+                {placeId === null ? (
+                  <Field value={addressText} onChangeText={setAddressText} placeholder="Address, apartment or buzzer" autoComplete="street-address" />
+                ) : (
+                  <Body muted>{saved.find((a) => a.id === placeId)?.address_text}</Body>
+                )}
+              </>
+            )}
             <Field value={details} onChangeText={setDetails} placeholder="Anything the technician should know" multiline style={{ minHeight: 80 }} />
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <View style={{ flex: 1 }}><Body>Match me with the best technician automatically</Body></View>
@@ -156,7 +195,7 @@ export default function Home() {
           </>
         )}
         <Button label="Business account" variant="secondary" onPress={() => router.push('/business')} />
-        <Button label="Sign out" variant="secondary" onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
+        <Button label="My account" variant="secondary" onPress={() => router.push('/account')} />
       </ScrollView>
     </Screen>
   );
