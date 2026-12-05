@@ -220,6 +220,12 @@ do $$ begin
     assert false, 'role escalation must fail';
   exception when insufficient_privilege then null;
   end;
+  begin
+    insert into public.job_messages (job_id, sender_id, body)
+    select id, '00000000-0000-0000-0000-00000000a001', 'pretending to be the tech' from public.jobs limit 1;
+    assert false, 'nobody can post a chat message as someone else';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 reset role;
 

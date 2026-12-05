@@ -81,20 +81,22 @@ export default function AdminHome() {
       <header>
         <h1><span className="brand" />Eze Tech Admin</h1>
         <span style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <Link href="/jobs">Jobs</Link>
+          <Link href="/customers">Customers</Link>
           <Link href="/technicians">Technicians</Link>
           <Link href="/prices">Services & prices</Link>
           <Link href="/invoices">Invoices</Link>
           <button onClick={() => supabase.auth.signOut()}>Sign out</button>
         </span>
       </header>
-      <h2>Live jobs</h2>
+      <h2>Live jobs <Link href="/jobs" style={{ fontSize: 14, fontWeight: 400 }}>open the jobs board</Link></h2>
       <table>
         <thead><tr><th>Created</th><th>Title</th><th>Status</th><th>City</th><th>Type</th><th>Price</th><th>Mode</th><th>Rings</th></tr></thead>
         <tbody>
           {jobs.map((j) => (
             <tr key={j.id}>
               <td>{new Date(j.created_at).toLocaleString()}</td>
-              <td>{j.title}</td>
+              <td><Link href={`/jobs/${j.id}`}>{j.title}</Link></td>
               <td><span className="pill">{j.status}</span></td>
               <td>{j.markets?.name ?? ''}</td>
               <td>{j.delivery_mode === 'remote' ? 'Remote' : 'On site'}</td>

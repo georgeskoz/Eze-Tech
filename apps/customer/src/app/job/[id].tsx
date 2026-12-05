@@ -1,6 +1,6 @@
 import type { Candidate, Job, Tracking } from '@eze/client';
 import { BRAND, formatPrice } from '@eze/client';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, Text, View } from 'react-native';
 import { printInvoice, shareInvoice } from '@/lib/invoice';
@@ -89,6 +89,13 @@ export default function JobScreen() {
         {job.delivery_mode === 'remote' ? 'Remote support' : 'On-site visit'} · {formatPrice(job.price_cents, job.currency)} flat price, paid by card in the app
       </Body>
       <TechnicianCard job={job} tracking={tracking} />
+      {job.assigned_technician_id && ['accepted', 'en_route', 'arrived', 'in_progress', 'pending_completion'].includes(job.status) && (
+        <Button
+          label={`Message ${tracking?.technician?.name ?? 'your technician'}`}
+          variant="secondary"
+          onPress={() => router.push({ pathname: '/chat/[id]', params: { id, name: tracking?.technician?.name ?? '' } })}
+        />
+      )}
       {candidates.length > 0 && <Body muted>Pick a technician. They have 30 seconds to accept.</Body>}
       <FlatList
         data={candidates}

@@ -31,6 +31,8 @@ export interface JobRow {
 
 /** Statuses where a technician is on the job (busy). */
 export const ACTIVE_JOB_STATUSES: JobStatus[] = ['accepted', 'en_route', 'arrived', 'in_progress', 'pending_completion'];
+/** Customer and technician can chat while the technician is on the job. */
+export const CHAT_OPEN_STATUSES: JobStatus[] = ACTIVE_JOB_STATUSES;
 
 export interface CreateJobInput {
   serviceId: string;
@@ -232,6 +234,36 @@ export class JobsService {
       }
     });
     return this.load(id);
+  }
+
+  /** Chat messages on a job, oldest first. Each says whether it's mine so the app can align it. */
+  async messages(id: string, user: AuthUser, after = 0) {
+    const job = await this.load(id);
+    this.assertParty(job, user);
+    const rows = await this.sql<{ id: number; sender_id: string; body: string; created_at: Date; sender_role: string }[]>`
+      select m.id::int as id, m.sender_id, m.body, m.created_at,
+             case when m.sender_id = ${job.customer_id}::uuid then 'customer' else 'technician' end as sender_role
+      from public.job_messages m
+      where m.job_id = ${id}::uuid and m.id > ${after}
+      order by m.id limit 200`;
+    return {
+      canSend: user.role !== 'admin' && CHAT_OPEN_STATUSES.includes(job.status) && job.assigned_technician_id !== null,
+      messages: rows.map((m) => ({ ...m, mine: m.sender_id === user.id })),
+    };
+  }
+
+  async sendMessage(id: string, user: AuthUser, body: string) {
+    const job = await this.load(id);
+    this.assertParty(job, user);
+    if (user.role === 'admin') throw new ForbiddenException('Admins can read the chat but not post in it');
+    if (!job.assigned_technician_id || !CHAT_OPEN_STATUSES.includes(job.status)) {
+      throw new ConflictException('Chat is open while a technician is on the job');
+    }
+    const [m] = await this.sql<{ id: number; created_at: Date }[]>`
+      insert into public.job_messages (job_id, sender_id, body) values (${id}::uuid, ${user.id}::uuid, ${body})
+      returning id::int as id, created_at`;
+    return { id: m!.id, sender_id: user.id, body, created_at: m!.created_at, mine: true,
+             sender_role: job.customer_id === user.id ? 'customer' : 'technician' };
   }
 
   /** Progress the job (tech: en_route/arrived/in_progress/pending_completion; customer: completed or reopen). */

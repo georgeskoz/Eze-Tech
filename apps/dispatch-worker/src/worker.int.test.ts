@@ -93,4 +93,18 @@ describe.skipIf(!url)('dispatch worker pushes', () => {
     await new Promise((r) => setTimeout(r, 150));
     expect(sent.slice(before).filter((m) => m.data?.jobId === job2)).toHaveLength(1);
   });
+
+  it('chat: a customer message is pushed to the technician only, with a short preview', async () => {
+    const job3 = '00000000-0000-4000-8000-00000000e0b3';
+    await sql`insert into jobs (id, customer_id, title, location, status, match_mode, assigned_technician_id)
+      values (${job3}, ${cust}, 'Wi-Fi drops', 'SRID=4326;POINT(-73.5674 45.5019)'::geography, 'accepted', 'customer_pick', ${tech})`;
+    const before = sent.length;
+    await sql`insert into job_messages (job_id, sender_id, body) values (${job3}, ${cust}, ${'Side door please, ' + 'x'.repeat(200)})`;
+    const msg = await waitFor(() => sent.slice(before).find((m) => m.data?.type === 'chat'));
+    expect(msg).toMatchObject({ to: 'ExponentPushToken[tech-1]', title: 'Casey · Wi-Fi drops', data: { jobId: job3 } });
+    expect(msg.body.length).toBeLessThanOrEqual(140);
+    expect(msg.body.startsWith('Side door please')).toBe(true);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(sent.slice(before).filter((m) => m.data?.type === 'chat')).toHaveLength(1);
+  });
 });

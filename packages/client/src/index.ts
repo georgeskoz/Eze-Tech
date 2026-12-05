@@ -218,6 +218,65 @@ export interface CurrentOffer {
   payout_cents: number | null;
 }
 
+export interface ChatMessage {
+  id: number;
+  sender_id: string;
+  sender_role: 'customer' | 'technician';
+  body: string;
+  created_at: string;
+  mine: boolean;
+}
+export interface ChatThread {
+  canSend: boolean;
+  messages: ChatMessage[];
+}
+export type AdminJobsView = 'active' | 'attention' | 'all';
+export interface AdminJobRow {
+  id: string;
+  title: string;
+  status: JobStatus;
+  delivery_mode: DeliveryMode;
+  match_mode: MatchMode;
+  price_cents: number | null;
+  currency: string;
+  payment_status: string;
+  created_at: string;
+  updated_at: string;
+  offer_attempts: number;
+  address_text: string | null;
+  market: string | null;
+  customer_name: string | null;
+  technician_name: string | null;
+  stuck: boolean;
+  message_count: number;
+}
+interface Person { id: string; name: string | null; email: string | null; phone: string | null }
+export interface AdminJobDetail extends Omit<AdminJobRow, 'customer_name' | 'technician_name' | 'stuck' | 'message_count'> {
+  description: string | null;
+  ai_summary: string | null;
+  cancel_reason: string | null;
+  cancelled_by_name: string | null;
+  service: string | null;
+  customer: Person;
+  technician: Person | null;
+  history: { from_status: JobStatus | null; to_status: JobStatus; created_at: string; actor: string | null; note: string | null }[];
+  offers: { status: string; created_at: string; eta_minutes: number | null; technician: string | null }[];
+  messages: { id: number; body: string; created_at: string; sender: string | null; sender_role: 'customer' | 'technician' }[];
+  review: { rating: number; comment: string | null; created_at: string } | null;
+}
+export interface AdminCustomerRow {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  phone: string | null;
+  is_blocked: boolean;
+  created_at: string;
+  jobs: number;
+  completed: number;
+  cancelled: number;
+  last_job_at: string | null;
+}
+
 /** Typed client for the Eze-Tech API. getToken returns the Supabase access token of the signed-in user. */
 export function createApi(baseUrl: string, getToken: () => Promise<string | null>) {
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -273,6 +332,8 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       setStatus: (id: string, status: JobStatus) => call<Job>('POST', `/jobs/${id}/status`, { status }),
       tracking: (id: string) => call<Tracking>('GET', `/jobs/${id}/tracking`),
       review: (id: string, rating: number, comment?: string) => call<Job>('POST', `/jobs/${id}/review`, { rating, comment }),
+      messages: (id: string, after?: number) => call<ChatThread>('GET', `/jobs/${id}/messages${after ? `?after=${after}` : ''}`),
+      sendMessage: (id: string, body: string) => call<ChatMessage>('POST', `/jobs/${id}/messages`, { body }),
     },
     devices: {
       register: (input: { token: string; platform: 'ios' | 'android' | 'web'; app: 'customer' | 'technician'; ringCapable?: boolean }) =>
@@ -305,6 +366,13 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       approve: (id: string) => call<{ approved: boolean }>('POST', `/technicians/${id}/approve`),
       reject: (id: string, note: string) => call<TechnicianProfile>('POST', `/technicians/${id}/reject`, { note }),
       suspend: (id: string, note: string) => call<TechnicianProfile>('POST', `/technicians/${id}/suspend`, { note }),
+      jobs: (view: AdminJobsView = 'active', q?: string) =>
+        call<AdminJobRow[]>('GET', `/admin/jobs?view=${view}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
+      job: (id: string) => call<AdminJobDetail>('GET', `/admin/jobs/${id}`),
+      cancelJob: (id: string, reason: string) => call<Job>('POST', `/jobs/${id}/cancel`, { reason }),
+      customers: (q?: string) => call<AdminCustomerRow[]>('GET', `/admin/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+      blockCustomer: (id: string, blocked: boolean, note?: string) =>
+        call<{ id: string; is_blocked: boolean }>('POST', `/admin/customers/${id}/block`, { blocked, note }),
     },
   };
 }

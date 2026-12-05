@@ -406,4 +406,50 @@ describe.skipIf(!url)('API', () => {
     await sql`insert into ai_requests (user_id) select ${ids.customer}::uuid from generate_series(1, 8)`;
     expect((await request(s).post('/assist/triage').set(await auth('customer')).send({ description: 'My wifi keeps dropping again', ...ottawa }).expect(429)).body.code).toBe('AI_LIMIT');
   });
+
+  it('chat between customer and technician on a job; admin jobs board, job details and customers', async () => {
+    const s = app.getHttpServer();
+    const [{ id: jobId }] = await sql<{ id: string }[]>`
+      insert into jobs (customer_id, title, location, status, match_mode, assigned_technician_id, price_cents, currency)
+      values (${ids.customer}, 'Chat test printer', 'SRID=4326;POINT(-73.5674 45.5019)'::geography, 'accepted', 'customer_pick', ${ids.tech}, 9900, 'cad')
+      returning id`;
+    const m1 = await request(s).post(`/jobs/${jobId}/messages`).set(await auth('customer')).send({ body: '  Side door, please  ' }).expect(201);
+    expect(m1.body).toMatchObject({ body: 'Side door, please', mine: true, sender_role: 'customer' });
+    await request(s).post(`/jobs/${jobId}/messages`).set(await auth('tech')).send({ body: 'On my way' }).expect(201);
+    await request(s).post(`/jobs/${jobId}/messages`).set(await auth('tech')).send({ body: '   ' }).expect(400);
+    await request(s).post(`/jobs/${jobId}/messages`).set(await auth('other')).send({ body: 'hi' }).expect(404);
+    await request(s).get(`/jobs/${jobId}/messages`).set(await auth('other')).expect(404);
+    await request(s).post(`/jobs/${jobId}/messages`).set(await auth('admin')).send({ body: 'hi' }).expect(403);
+
+    const tech = await request(s).get(`/jobs/${jobId}/messages`).set(await auth('tech')).expect(200);
+    expect(tech.body.canSend).toBe(true);
+    expect(tech.body.messages.map((m: { body: string; mine: boolean }) => [m.body, m.mine])).toEqual([['Side door, please', false], ['On my way', true]]);
+    const newer = await request(s).get(`/jobs/${jobId}/messages?after=${m1.body.id}`).set(await auth('customer')).expect(200);
+    expect(newer.body.messages).toHaveLength(1);
+
+    // Admin jobs board and details (support and disputes can read the chat).
+    await request(s).get('/admin/jobs').set(await auth('customer')).expect(403);
+    const board = await request(s).get('/admin/jobs?view=active&q=printer').set(await auth('admin')).expect(200);
+    expect(board.body).toEqual([expect.objectContaining({ id: jobId, status: 'accepted', customer_name: 'Casey', technician_name: 'Alex Tech', message_count: 2 })]);
+    const detail = await request(s).get(`/admin/jobs/${jobId}`).set(await auth('admin')).expect(200);
+    expect(detail.body.messages.map((m: { sender_role: string }) => m.sender_role)).toEqual(['customer', 'technician']);
+    expect(detail.body.history.length).toBeGreaterThan(0);
+    expect(detail.body.customer.name).toBe('Casey');
+
+    // Chat closes when the job ends; admin can cancel a job from the board.
+    await request(s).post(`/jobs/${jobId}/cancel`).set(await auth('admin')).send({ reason: 'Duplicate request' }).expect(201);
+    await request(s).post(`/jobs/${jobId}/messages`).set(await auth('customer')).send({ body: 'still there?' }).expect(409);
+    expect((await request(s).get(`/jobs/${jobId}/messages`).set(await auth('customer')).expect(200)).body.canSend).toBe(false);
+    expect((await request(s).get('/admin/jobs?view=active&q=printer').set(await auth('admin')).expect(200)).body).toEqual([]);
+
+    // Customers list and blocking.
+    const customers = await request(s).get('/admin/customers?q=casey').set(await auth('admin')).expect(200);
+    expect(customers.body[0]).toMatchObject({ id: ids.customer, full_name: 'Casey', is_blocked: false });
+    expect(customers.body[0].jobs).toBeGreaterThan(0);
+    await request(s).post(`/admin/customers/${ids.tech}/block`).set(await auth('admin')).send({ blocked: true }).expect(404); // only customers
+    await request(s).post(`/admin/customers/${ids.other}/block`).set(await auth('admin')).send({ blocked: true, note: 'test' }).expect(201);
+    await request(s).get('/jobs/00000000-0000-4000-8000-000000000000').set(await auth('other')).expect(403);
+    await request(s).post(`/admin/customers/${ids.other}/block`).set(await auth('admin')).send({ blocked: false }).expect(201);
+    expect((await sql`select count(*)::int as n from audit_log where entity = 'customer' and entity_id = ${ids.other}`)[0]!.n).toBe(2);
+  });
 });

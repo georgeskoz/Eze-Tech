@@ -1,5 +1,5 @@
 import { dispatchNext, expireOffers, findStalledAutoJobs, type DispatchConfig, type Sql } from '@eze/db';
-import type { JobEvent, Notifier } from './notifier.js';
+import type { JobEvent, JobMessageEvent, Notifier } from './notifier.js';
 
 export interface WorkerOptions {
   tickMs: number;
@@ -12,6 +12,7 @@ export interface WorkerOptions {
  *  - every tick: expire rings past their 30 seconds -> ring the next tech.
  *  - every few ticks: sweep auto jobs still searching (missed notifications, techs that just came online).
  *  - LISTEN eze_job_event: every job status change -> push the technician (ring) or the customer (updates).
+ *  - LISTEN eze_job_message: chat message -> push the other person.
  * Several workers can run at once: create_job_offer only succeeds while the job is 'searching'.
  */
 export class DispatchWorker {
@@ -30,6 +31,7 @@ export class DispatchWorker {
   async start() {
     await this.sql.listen('eze_dispatch', (jobId) => void this.handle(jobId));
     await this.sql.listen('eze_job_event', (payload) => void this.onJobEvent(payload));
+    await this.sql.listen('eze_job_message', (payload) => void this.onJobMessage(payload));
     this.timer = setInterval(() => void this.tick(), this.opts.tickMs);
     console.log(JSON.stringify({ evt: 'worker_started', ...this.cfg }));
   }
@@ -60,6 +62,14 @@ export class DispatchWorker {
       await this.notifier.jobEvent(JSON.parse(payload) as JobEvent);
     } catch (err) {
       console.error(JSON.stringify({ evt: 'job_event_error', message: (err as Error).message }));
+    }
+  }
+
+  async onJobMessage(payload: string) {
+    try {
+      await this.notifier.jobMessage(JSON.parse(payload) as JobMessageEvent);
+    } catch (err) {
+      console.error(JSON.stringify({ evt: 'job_message_error', message: (err as Error).message }));
     }
   }
 
