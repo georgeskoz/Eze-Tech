@@ -102,6 +102,16 @@ export class JobsService {
     return job;
   }
 
+  async skills() {
+    return this.sql`
+      select c.id, c.slug, c.name,
+             coalesce(json_agg(json_build_object('id', s.id, 'slug', s.slug, 'name', s.name) order by s.name)
+                      filter (where s.id is not null), '[]') as skills
+      from public.service_categories c left join public.skills s on s.category_id = c.id and s.is_active
+      where c.is_active
+      group by c.id order by c.sort_order, c.name`;
+  }
+
   async resolveMarket(lat: number, lng: number, countryCode?: string): Promise<MarketRow | null> {
     const [m] = await this.sql<MarketRow[]>`
       select id, slug, name, kind, country_code, region, currency

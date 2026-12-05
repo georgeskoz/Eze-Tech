@@ -116,6 +116,57 @@ export interface ActiveJob {
   business_name: string | null;
 }
 
+export type DocumentKind = 'government_id' | 'certification' | 'insurance' | 'police_check' | 'other';
+export type TechnicianStatus = 'pending_review' | 'approved' | 'suspended' | 'rejected';
+
+export interface SkillCategory {
+  id: string;
+  slug: string;
+  name: string;
+  skills: { id: string; slug: string; name: string }[];
+}
+
+/** A technician's profile as they (or an admin) see it, with skills, documents and review status. */
+export interface TechnicianProfile {
+  id: string;
+  status: TechnicianStatus;
+  full_name: string | null;
+  phone: string | null;
+  email: string | null;
+  bio: string | null;
+  offers_onsite: boolean;
+  offers_remote: boolean;
+  service_radius_km: number;
+  submitted_at: string | null;
+  review_note: string | null;
+  rating_avg: number | null;
+  rating_count: number;
+  jobs_completed: number;
+  is_online: boolean;
+  created_at: string;
+  skills: { skill_id: string; slug: string; name: string; category: string; proficiency: number; verified: boolean }[];
+  /** Required documents still missing before an admin can approve (plain-language list). */
+  missing_documents: string[];
+  documents: { id: string; kind: DocumentKind; file_name: string | null; storage_path: string; status: 'submitted' | 'accepted' | 'rejected'; reviewer_note: string | null; created_at: string }[];
+}
+
+export interface TechnicianProfileInput {
+  fullName: string;
+  bio?: string;
+  offersOnsite: boolean;
+  offersRemote: boolean;
+  serviceRadiusKm: number;
+  skills: { skillId: string; proficiency: number }[];
+}
+
+export const DOCUMENT_KINDS: { kind: DocumentKind; label: string }[] = [
+  { kind: 'government_id', label: 'Government ID showing you can work in Canada or the USA (required)' },
+  { kind: 'certification', label: 'Certification or diploma' },
+  { kind: 'insurance', label: 'Liability insurance' },
+  { kind: 'police_check', label: 'Police background check (required)' },
+  { kind: 'other', label: 'Other' },
+];
+
 export interface TechnicianHistoryItem {
   id: string;
   status: JobStatus;
@@ -175,6 +226,7 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
 
   return {
     health: () => call<{ ok: boolean }>('GET', '/health'),
+    skills: () => call<SkillCategory[]>('GET', '/skills'),
     catalog: (where: { lat: number; lng: number; countryCode?: string; regionCode?: string }) =>
       call<Catalog>('GET', `/catalog?lat=${where.lat}&lng=${where.lng}${where.countryCode ? `&country=${where.countryCode}` : ''}${where.regionCode ? `&region=${encodeURIComponent(where.regionCode)}` : ''}`),
     legal: {
@@ -226,6 +278,17 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
         return j && 'id' in j ? (j as ActiveJob) : null;
       },
       history: () => call<TechnicianHistoryItem[]>('GET', '/technicians/me/jobs/history'),
+      profile: () => call<TechnicianProfile>('GET', '/technicians/me/profile'),
+      saveProfile: (input: TechnicianProfileInput) => call<TechnicianProfile>('PUT', '/technicians/me/profile', input),
+      addDocument: (input: { kind: DocumentKind; storagePath: string; fileName?: string }) => call<{ id: string }>('POST', '/technicians/me/documents', input),
+      removeDocument: (id: string) => call<{ removed: boolean; storagePath: string }>('DELETE', `/technicians/me/documents/${id}`),
+      submitForReview: () => call<TechnicianProfile>('POST', '/technicians/me/submit'),
+    },
+    admin: {
+      technicians: (status?: TechnicianStatus) => call<TechnicianProfile[]>('GET', `/technicians${status ? `?status=${status}` : ''}`),
+      approve: (id: string) => call<{ approved: boolean }>('POST', `/technicians/${id}/approve`),
+      reject: (id: string, note: string) => call<TechnicianProfile>('POST', `/technicians/${id}/reject`, { note }),
+      suspend: (id: string, note: string) => call<TechnicianProfile>('POST', `/technicians/${id}/suspend`, { note }),
     },
   };
 }

@@ -43,6 +43,13 @@ export class CatalogController {
     const { lat, lng, country, region } = parse(Where, query);
     return this.jobs.catalog(lat, lng, country, region);
   }
+
+  /** All active skills grouped by category, for the technician sign-up screen. */
+  @Get('skills')
+  @Public()
+  skills() {
+    return this.jobs.skills();
+  }
 }
 
 @Controller('jobs')

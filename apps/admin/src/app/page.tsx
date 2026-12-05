@@ -29,7 +29,7 @@ interface TechRow {
  * Phase 1 admin: sign in by email link, live jobs board, technicians list.
  * Only profiles with role 'admin' see data (enforced by database row-level security, not by this page).
  * Prices per city/country: /prices.
- * TODO(phase 2): technician approval queue with documents, customers, disputes, markets editor.
+ * Technician approval queue: /technicians. TODO: customers, disputes, markets editor.
  */
 export default function AdminHome() {
   const [session, setSession] = useState<Session | null>(null);
@@ -81,6 +81,7 @@ export default function AdminHome() {
       <header>
         <h1><span className="brand" />Eze Tech Admin</h1>
         <span style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <Link href="/technicians">Technicians</Link>
           <Link href="/prices">Services & prices</Link>
           <Link href="/invoices">Invoices</Link>
           <button onClick={() => supabase.auth.signOut()}>Sign out</button>
