@@ -274,4 +274,75 @@ describe.skipIf(!url)('API', () => {
     await request(s).post('/jobs').set(await auth('admin'))
       .send({ serviceId: await service('router-config'), lat: 45.5, lng: -73.56, organizationId: org.body.id }).expect(403);
   });
+
+  it('technician sign-up: profile, skills and ID, submit for review, admin rejects then approves', async () => {
+    const s = app.getHttpServer();
+    const skills = (await request(s).get('/skills').expect(200)).body as { slug: string; skills: { id: string; slug: string }[] }[];
+    const skill = (slug: string) => skills.flatMap((c) => c.skills).find((x) => x.slug === slug)!.id;
+    expect(skills.find((c) => c.slug === 'networking')!.skills.map((x) => x.slug).sort()).toEqual(['routers', 'wifi']);
+
+    // nothing filled in yet: submitting says what's missing
+    await sql`update profiles set full_name = null where id = ${ids.pending}`;
+    const empty = await request(s).post('/technicians/me/submit').set(await auth('pending')).expect(400);
+    expect(empty.body.message).toContain('at least one skill');
+    expect(empty.body.message).toContain('government ID');
+
+    await request(s).put('/technicians/me/profile').set(await auth('pending'))
+      .send({ fullName: 'Pat Pending', offersOnsite: false, offersRemote: false, serviceRadiusKm: 20, skills: [] }).expect(400);
+    const saved = await request(s).put('/technicians/me/profile').set(await auth('pending')).send({
+      fullName: 'Pat Pending', bio: '10 years fixing PCs', offersOnsite: true, offersRemote: true, serviceRadiusKm: 30,
+      skills: [{ skillId: skill('windows'), proficiency: 3 }, { skillId: skill('printers'), proficiency: 2 }],
+    }).expect(200);
+    expect(saved.body).toMatchObject({ full_name: 'Pat Pending', offers_remote: true, service_radius_km: 30, status: 'pending_review' });
+    expect(saved.body.skills.map((x: { slug: string; verified: boolean }) => [x.slug, x.verified])).toEqual([['windows', false], ['printers', false]]);
+    // dropping a skill removes it
+    const again = await request(s).put('/technicians/me/profile').set(await auth('pending')).send({
+      fullName: 'Pat Pending', offersOnsite: true, offersRemote: true, serviceRadiusKm: 30, skills: [{ skillId: skill('windows'), proficiency: 3 }],
+    }).expect(200);
+    expect(again.body.skills).toHaveLength(1);
+    // customers don't have a technician profile
+    await request(s).put('/technicians/me/profile').set(await auth('customer')).send({}).expect(403);
+
+    // documents must be in the technician's own storage folder
+    await request(s).post('/technicians/me/documents').set(await auth('pending'))
+      .send({ kind: 'government_id', storagePath: `${ids.tech}/id.jpg` }).expect(400);
+    await request(s).post('/technicians/me/documents').set(await auth('pending'))
+      .send({ kind: 'government_id', storagePath: `${ids.pending}/../${ids.tech}/id.jpg` }).expect(400);
+    const doc = await request(s).post('/technicians/me/documents').set(await auth('pending'))
+      .send({ kind: 'government_id', storagePath: `${ids.pending}/id-front.jpg`, fileName: 'id-front.jpg' }).expect(201);
+    await request(s).post('/technicians/me/documents').set(await auth('pending'))
+      .send({ kind: 'government_id', storagePath: `${ids.pending}/id-front.jpg` }).expect(409);
+    const submitted = await request(s).post('/technicians/me/submit').set(await auth('pending')).expect(201);
+    expect(submitted.body.submitted_at).toBeTruthy();
+
+    // admin review queue: only admins
+    await request(s).get('/technicians?status=pending_review').set(await auth('customer')).expect(403);
+    const queue = await request(s).get('/technicians?status=pending_review').set(await auth('admin')).expect(200);
+    expect(queue.body.map((t: { id: string }) => t.id)).toContain(ids.pending);
+    expect(queue.body.find((t: { id: string }) => t.id === ids.pending).documents[0]).toMatchObject({ id: doc.body.id, kind: 'government_id' });
+
+    // rejected with a reason the technician can read; they fix it and resubmit
+    await request(s).post(`/technicians/${ids.pending}/reject`).set(await auth('admin')).send({ note: 'ID photo is blurry' }).expect(201);
+    const mine = await request(s).get('/technicians/me/profile').set(await auth('pending')).expect(200);
+    expect(mine.body).toMatchObject({ status: 'rejected', review_note: 'ID photo is blurry' });
+    await request(s).post('/technicians/me/online').set(await auth('pending')).send({ online: true }).expect(409);
+    await request(s).delete(`/technicians/me/documents/${doc.body.id}`).set(await auth('pending')).expect(200);
+    await request(s).post('/technicians/me/documents').set(await auth('pending'))
+      .send({ kind: 'government_id', storagePath: `${ids.pending}/id-front-2.jpg` }).expect(201);
+    expect((await request(s).post('/technicians/me/submit').set(await auth('pending')).expect(201)).body.status).toBe('pending_review');
+
+    // approved: documents accepted, skills verified, and they can go online
+    await request(s).post(`/technicians/${ids.pending}/approve`).set(await auth('admin')).expect(201);
+    const approved = await request(s).get('/technicians/me/profile').set(await auth('pending')).expect(200);
+    expect(approved.body).toMatchObject({ status: 'approved', review_note: null });
+    expect(approved.body.documents.every((d: { status: string }) => d.status === 'accepted')).toBe(true);
+    expect(approved.body.skills.every((x: { verified: boolean }) => x.verified)).toBe(true);
+    // accepted documents can't be deleted by the technician
+    await request(s).delete(`/technicians/me/documents/${approved.body.documents[0].id}`).set(await auth('pending')).expect(404);
+    await request(s).post('/technicians/me/online').set(await auth('pending')).send({ online: true }).expect(201);
+
+    // suspending takes them offline at once
+    await request(s).post(`/technicians/${ids.pending}/suspend`).set(await auth('admin')).send({ note: 'Customer complaint under review' }).expect(201);
+    expect((await sql`select is_online, status from technicians where id = ${ids.pending}`)[0]).toEqual({ is_online: false, status: 'suspended' });
+  });
 });

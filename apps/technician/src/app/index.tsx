@@ -1,7 +1,7 @@
 import type { ActiveJob, CurrentOffer } from '@eze/client';
 import { BRAND, formatPrice } from '@eze/client';
 import * as Location from 'expo-location';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Switch, Text, View } from 'react-native';
 import { ActiveJobCard } from '@/lib/ActiveJobCard';
@@ -21,6 +21,7 @@ export default function Home() {
   const [online, setOnline] = useState(false);
   const [offer, setOffer] = useState<CurrentOffer | null>(null);
   const [job, setJob] = useState<ActiveJob | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const watcher = useRef<Location.LocationSubscription | null>(null);
@@ -31,6 +32,13 @@ export default function Home() {
     setOffer(o && 'id' in o ? o : null);
   }, []);
   const loadJob = useCallback(async () => setJob(await api.technician.activeJob()), []);
+
+  // Re-check approval whenever this screen comes back into view (e.g. after editing the profile).
+  useFocusEffect(
+    useCallback(() => {
+      api.technician.profile().then((p) => setStatus(p.status)).catch(() => {});
+    }, []),
+  );
 
   useEffect(() => {
     registerForPush().catch(() => {});
@@ -110,6 +118,15 @@ export default function Home() {
       </View>
       <Body muted>{online ? 'Nearby requests will ring here.' : 'Go online to start receiving requests.'}</Body>
 
+      {status && status !== 'approved' && (
+        <View style={{ backgroundColor: BRAND.yellow, borderRadius: 14, padding: 14, gap: 8 }}>
+          <Text style={{ fontWeight: '700' }}>
+            {status === 'rejected' ? 'Your profile needs changes' : status === 'suspended' ? 'Your account is suspended' : 'Finish your profile to start getting jobs'}
+          </Text>
+          <Button label="Open my profile" variant="secondary" onPress={() => router.push('/profile')} />
+        </View>
+      )}
+
       {job && <ActiveJobCard job={job} onChange={() => void loadJob()} />}
 
       {offer && (
@@ -129,6 +146,7 @@ export default function Home() {
         </View>
       )}
 
+      <Button label="My profile" variant="secondary" onPress={() => router.push('/profile')} />
       <Button label="My jobs and earnings" variant="secondary" onPress={() => router.push('/history')} />
       <Button label="Sign out" variant="secondary" onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
     </Screen>

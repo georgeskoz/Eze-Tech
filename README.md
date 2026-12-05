@@ -77,6 +77,16 @@ dispatch worker also need the service role key and a direct database URL, which 
 - Real pushes need an Expo (EAS) project: put its id in each app's `app.json` under `extra.eas.projectId`, and add
   the Firebase (Android) and Apple push credentials to that project. Until then the apps skip push registration.
 
+## Technician sign-up and approval
+
+- In the Pro app, "My profile": legal name, bio, on-site and/or remote, travel distance, skills with a level
+  (Basic/Good/Expert), and documents (government ID required; certificates, insurance, police check optional).
+- Files go to the private `technician-documents` storage bucket, in a folder per technician. Only that technician and
+  admins can read them. Bank details are never collected here (Stripe, Phase 3).
+- "Send for review" checks the profile is complete. In the admin portal, /technicians lists who is waiting; documents
+  open through 5-minute signed links. Approve (documents accepted, skills verified, tech can go online), Ask for
+  changes (note shown to the tech), or Suspend (takes them offline at once). Every decision goes to the audit log.
+
 ## Placeholders to decide (search for `TODO(georges)`)
 
 - Which cities open first (seeded: Ottawa, Gatineau, Montreal, Toronto, Los Angeles, plus Canada and US country prices).
