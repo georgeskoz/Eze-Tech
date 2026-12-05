@@ -82,6 +82,7 @@ export default function AdminHome() {
         <h1><span className="brand" />Eze Tech Admin</h1>
         <span style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
           <Link href="/prices">Services & prices</Link>
+          <Link href="/invoices">Invoices</Link>
           <button onClick={() => supabase.auth.signOut()}>Sign out</button>
         </span>
       </header>

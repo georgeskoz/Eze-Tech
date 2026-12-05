@@ -3,6 +3,7 @@ import { BRAND, formatPrice } from '@eze/client';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, Text, View } from 'react-native';
+import { printInvoice, shareInvoice } from '@/lib/invoice';
 import { api, supabase } from '@/lib/supabase';
 import { Body, Button, Screen, Title } from '@/lib/ui';
 
@@ -81,6 +82,12 @@ export default function JobScreen() {
           </Pressable>
         )}
       />
+      {['completed', 'paid', 'reviewed'].includes(job.status) && (
+        <>
+          <Button label="Email or share invoice" onPress={() => shareInvoice(id).catch((e) => Alert.alert('Invoice', e.message))} />
+          <Button label="Print invoice" variant="secondary" onPress={() => printInvoice(id).catch((e) => Alert.alert('Invoice', e.message))} />
+        </>
+      )}
       {job.status === 'pending_completion' && <Button label="Confirm job is done" onPress={() => api.jobs.setStatus(id, 'completed').then(refresh)} />}
       {['draft', 'searching', 'offered', 'accepted', 'en_route', 'arrived'].includes(job.status) && (
         <Button label="Cancel request" variant="secondary" onPress={() => api.jobs.cancel(id).then(refresh)} />

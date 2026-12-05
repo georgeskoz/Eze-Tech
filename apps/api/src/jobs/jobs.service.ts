@@ -3,6 +3,7 @@ import { asActor, dispatchNext, rankCandidates, ringTechnician, type DispatchCon
 import { canTransition, type JobStatus } from '@eze/shared';
 import type { AuthUser } from '../auth/auth.guard.js';
 import { DISPATCH_CONFIG, SQL } from '../common/tokens.js';
+import { LegalService } from '../legal/legal.controller.js';
 
 export interface JobRow {
   id: string;
@@ -37,6 +38,10 @@ export interface CreateJobInput {
   lng: number;
   /** ISO country code from the phone's reverse geocoding, used when the city has no market of its own. */
   countryCode?: string;
+  /** Province/state code from the phone (e.g. QC, ON, CA), used for sales tax outside our city markets. */
+  regionCode?: string;
+  /** Request on behalf of a business the user is a contact person for; the invoice is addressed to the business. */
+  organizationId?: string;
   addressText?: string;
   matchMode: 'auto' | 'customer_pick';
 }
@@ -66,6 +71,7 @@ export class JobsService {
   constructor(
     @Inject(SQL) private readonly sql: Sql,
     @Inject(DISPATCH_CONFIG) private readonly cfg: DispatchConfig,
+    @Inject(LegalService) private readonly legal: LegalService,
   ) {}
 
   private async load(id: string): Promise<JobRow> {
@@ -102,9 +108,9 @@ export class JobsService {
    * The price list where the customer is right now: categories with the services that have a price in this market
    * (city price, else country price), in local currency. Empty when Eze-Tech doesn't operate there yet.
    */
-  async catalog(lat: number, lng: number, countryCode?: string) {
+  async catalog(lat: number, lng: number, countryCode?: string, regionCode?: string) {
     const market = await this.resolveMarket(lat, lng, countryCode);
-    if (!market) return { market: null, categories: [] };
+    if (!market) return { market: null, categories: [], taxes: [] };
     const categories = await this.sql`
       select c.id, c.slug, c.name, c.icon,
              json_agg(json_build_object('id', s.id, 'slug', s.slug, 'name', s.name, 'description', s.description,
@@ -116,11 +122,19 @@ export class JobsService {
       where c.is_active
       group by c.id
       order by c.sort_order, c.name`;
-    return { market, categories };
+    // Which sales taxes are added on top here (e.g. GST + QST in Gatineau, HST in Ottawa).
+    const taxes = await this.sql`select name, rate from public.compute_taxes(${market.country_code}, ${market.region ?? regionCode ?? null}, 10000)`;
+    return { market, categories, taxes };
   }
 
   /** The price always comes from the admin's price list for the customer's current market, never from the app. */
   async create(user: AuthUser, input: CreateJobInput) {
+    await this.legal.requireAccepted(user, 'customer');
+    if (input.organizationId) {
+      const [m] = await this.sql`select 1 from public.organization_members where organization_id = ${input.organizationId}::uuid
+                                 and profile_id = ${user.id}::uuid and can_request`;
+      if (!m) throw new ForbiddenException("You can't request support for this business");
+    }
     const market = await this.resolveMarket(input.lat, input.lng, input.countryCode);
     if (!market) throw new BadRequestException("Eze Tech isn't available in this area yet");
     const [service] = await this.sql<ServiceRow[]>`
@@ -133,9 +147,10 @@ export class JobsService {
       throw new BadRequestException(`This service is not offered ${input.deliveryMode === 'remote' ? 'remotely' : 'on site'}`);
     }
     const [row] = await this.sql<{ id: string }[]>`
-      insert into public.jobs (customer_id, service_id, category_id, market_id, title, description, required_skill_ids,
-                               delivery_mode, price_cents, currency, location, address_text, match_mode)
-      values (${user.id}::uuid, ${service.id}::uuid, ${service.category_id}::uuid, ${market.id}::uuid, ${input.title ?? service.name},
+      insert into public.jobs (customer_id, organization_id, service_id, category_id, market_id, tax_country_code, tax_region_code,
+                               title, description, required_skill_ids, delivery_mode, price_cents, currency, location, address_text, match_mode)
+      values (${user.id}::uuid, ${input.organizationId ?? null}::uuid, ${service.id}::uuid, ${service.category_id}::uuid, ${market.id}::uuid,
+              ${market.country_code}, ${market.region ?? input.regionCode?.toUpperCase() ?? null}, ${input.title ?? service.name},
               ${input.description ?? null}, ${service.required_skill_ids}::uuid[], ${input.deliveryMode}::public.delivery_mode,
               ${service.price_cents}, ${service.currency!},
               extensions.st_setsrid(extensions.st_makepoint(${input.lng}, ${input.lat}), 4326)::extensions.geography,

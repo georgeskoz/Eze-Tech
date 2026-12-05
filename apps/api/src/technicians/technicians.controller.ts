@@ -3,6 +3,7 @@ import type { Sql } from '@eze/db';
 import { z } from 'zod';
 import { CurrentUser, Roles, type AuthUser } from '../auth/auth.guard.js';
 import { SQL } from '../common/tokens.js';
+import { LegalService } from '../legal/legal.controller.js';
 import { parse } from '../common/zod.js';
 
 const Online = z.object({ online: z.boolean() });
@@ -10,7 +11,10 @@ const Location = z.object({ lat: z.number().min(-90).max(90), lng: z.number().mi
 
 @Controller('technicians')
 export class TechniciansController {
-  constructor(@Inject(SQL) private readonly sql: Sql) {}
+  constructor(
+    @Inject(SQL) private readonly sql: Sql,
+    @Inject(LegalService) private readonly legal: LegalService,
+  ) {}
 
   @Get('me')
   @Roles('technician')
@@ -26,7 +30,9 @@ export class TechniciansController {
   async currentOffer(@CurrentUser() user: AuthUser) {
     const [o] = await this.sql`
       select o.id, o.job_id, o.expires_at, o.eta_minutes, o.distance_m, j.title, j.description, j.address_text,
-             j.delivery_mode, j.price_cents, j.currency
+             j.delivery_mode, j.price_cents, j.currency,
+             -- what the technician earns: their share of the pre-tax price (70%)
+             round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int as payout_cents
       from public.job_offers o join public.jobs j on j.id = o.job_id
       where o.technician_id = ${user.id}::uuid and o.status = 'ringing' and o.expires_at > now()`;
     return o ?? null;
@@ -36,6 +42,7 @@ export class TechniciansController {
   @Roles('technician')
   async setOnline(@CurrentUser() user: AuthUser, @Body() body: unknown) {
     const { online } = parse(Online, body);
+    if (online) await this.legal.requireAccepted(user, 'technician');
     const r = await this.sql`update public.technicians set is_online = ${online}
                              where id = ${user.id}::uuid and (${!online} or status = 'approved')`;
     if (r.count === 0) throw new ConflictException('Your profile is still being reviewed');

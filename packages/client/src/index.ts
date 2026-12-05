@@ -1,4 +1,6 @@
 import type { DeliveryMode, JobStatus, MatchMode } from '@eze/shared';
+import type { InvoiceRow } from './invoice.js';
+export * from './invoice.js';
 
 /** Brand colours carried over from the 2019 apps. */
 export const BRAND = {
@@ -48,6 +50,24 @@ export interface Catalog {
   /** null when Eze-Tech doesn't operate where the customer is yet */
   market: Market | null;
   categories: Category[];
+  /** Sales taxes added on top of the flat price here, e.g. GST 5 + QST 9.975 */
+  taxes: { name: string; rate: string | number }[];
+}
+
+export interface LegalDocument {
+  id: string;
+  kind: 'terms_customer' | 'terms_technician' | 'privacy';
+  language: string;
+  version: string;
+  title: string;
+  url: string | null;
+}
+
+export interface Organization {
+  id: string;
+  legal_name: string;
+  role: 'owner' | 'member';
+  can_request: boolean;
 }
 
 export const formatPrice = (cents: number | null | undefined, currency = 'cad') =>
@@ -94,6 +114,8 @@ export interface CurrentOffer {
   delivery_mode: DeliveryMode;
   price_cents: number | null;
   currency: string;
+  /** What the technician earns from this job (their share of the pre-tax price). */
+  payout_cents: number | null;
 }
 
 /** Typed client for the Eze-Tech API. getToken returns the Supabase access token of the signed-in user. */
@@ -116,10 +138,27 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
 
   return {
     health: () => call<{ ok: boolean }>('GET', '/health'),
-    catalog: (where: { lat: number; lng: number; countryCode?: string }) =>
-      call<Catalog>('GET', `/catalog?lat=${where.lat}&lng=${where.lng}${where.countryCode ? `&country=${where.countryCode}` : ''}`),
+    catalog: (where: { lat: number; lng: number; countryCode?: string; regionCode?: string }) =>
+      call<Catalog>('GET', `/catalog?lat=${where.lat}&lng=${where.lng}${where.countryCode ? `&country=${where.countryCode}` : ''}${where.regionCode ? `&region=${encodeURIComponent(where.regionCode)}` : ''}`),
+    legal: {
+      current: (audience: 'customer' | 'technician', language: 'en' | 'fr' = 'en') =>
+        call<LegalDocument[]>('GET', `/legal/current?audience=${audience}&language=${language}`),
+      status: () => call<{ accepted: boolean }>('GET', '/legal/status'),
+      accept: (documentIds: string[]) => call<{ accepted: number }>('POST', '/legal/accept', { documentIds }),
+    },
+    organizations: {
+      mine: () => call<Organization[]>('GET', '/organizations/mine'),
+      create: (input: { legalName: string; billingEmail?: string; phone?: string; addressText?: string; gstNumber?: string; qstNumber?: string; countryCode?: string; regionCode?: string }) =>
+        call<{ id: string }>('POST', '/organizations', input),
+      addContact: (orgId: string, input: { email?: string; phone?: string; fullName?: string; jobTitle?: string }) =>
+        call<{ added: boolean; invited: boolean }>('POST', `/organizations/${orgId}/contacts`, input),
+    },
+    invoices: {
+      list: () => call<{ id: string; number: string; job_id: string; issued_at: string; currency: string; total_cents: number; status: string }[]>('GET', '/invoices'),
+      forJob: (jobId: string) => call<InvoiceRow>('GET', `/jobs/${jobId}/invoice`),
+    },
     jobs: {
-      create: (input: { serviceId: string; deliveryMode: DeliveryMode; description?: string; lat: number; lng: number; countryCode?: string; addressText?: string; matchMode: MatchMode }) =>
+      create: (input: { serviceId: string; deliveryMode: DeliveryMode; description?: string; lat: number; lng: number; countryCode?: string; regionCode?: string; organizationId?: string; addressText?: string; matchMode: MatchMode }) =>
         call<Job>('POST', '/jobs', input),
       get: (id: string) => call<Job>('GET', `/jobs/${id}`),
       submit: (id: string) => call<{ job: Job; dispatch: string }>('POST', `/jobs/${id}/submit`),

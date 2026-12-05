@@ -72,6 +72,27 @@ describe.skipIf(!url)('API', () => {
     await request(app.getHttpServer()).post('/jobs').set({ Authorization: 'Bearer nonsense' }).send({}).expect(401);
   });
 
+  const acceptTerms = async (who: keyof typeof ids, audience: 'customer' | 'technician') => {
+    const docs = await request(app.getHttpServer()).get(`/legal/current?audience=${audience}`).expect(200);
+    expect(docs.body.map((d: { kind: string }) => d.kind).sort()).toEqual(['privacy', audience === 'technician' ? 'terms_technician' : 'terms_customer']);
+    await request(app.getHttpServer()).post('/legal/accept').set(await auth(who))
+      .send({ documentIds: docs.body.map((d: { id: string }) => d.id) }).expect(201);
+  };
+
+  it('customers and technicians must accept the terms and privacy policy first', async () => {
+    const s = app.getHttpServer();
+    const r = await request(s).post('/jobs').set(await auth('customer'))
+      .send({ serviceId: await service('wifi-setup'), lat: 45.5019, lng: -73.5674 }).expect(403);
+    expect(r.body.code).toBe('TERMS_REQUIRED');
+    expect((await request(s).post('/technicians/me/online').set(await auth('pending')).send({ online: true }).expect(403)).body.code).toBe('TERMS_REQUIRED');
+    // customer terms don't count for technicians
+    await acceptTerms('customer', 'customer');
+    expect((await request(s).get('/legal/status').set(await auth('customer')).expect(200)).body).toEqual({ accepted: true });
+    await acceptTerms('other', 'customer');
+    await acceptTerms('tech', 'technician');
+    await acceptTerms('pending', 'technician');
+  });
+
   it('a pending technician cannot go online; admin approves them', async () => {
     await request(app.getHttpServer()).post('/technicians/me/online').set(await auth('pending')).send({ online: true }).expect(409);
     await request(app.getHttpServer()).post(`/technicians/${ids.pending}/approve`).set(await auth('customer')).expect(403);
@@ -113,6 +134,7 @@ describe.skipIf(!url)('API', () => {
     const picked = await request(s).post(`/jobs/${jobId}/pick`).set(await auth('customer')).send({ technicianId: ids.tech }).expect(201);
     const current = await request(s).get('/technicians/me/offers/current').set(await auth('tech')).expect(200);
     expect(current.body.id).toBe(picked.body.offerId);
+    expect(current.body).toMatchObject({ price_cents: 9900, payout_cents: 6930 }); // tech sees their 70%
 
     // the customer can't accept on the tech's behalf
     await request(s).post(`/offers/${picked.body.offerId}/accept`).set(await auth('customer')).expect(403);
@@ -127,6 +149,20 @@ describe.skipIf(!url)('API', () => {
     await request(s).post(`/jobs/${jobId}/status`).set(await auth('tech')).send({ status: 'completed' }).expect(403);
     const done = await request(s).post(`/jobs/${jobId}/status`).set(await auth('customer')).send({ status: 'completed' }).expect(201);
     expect(done.body.status).toBe('completed');
+
+    // The invoice is ready right away: Montreal is in Quebec, so GST 5% + QST 9.975% on the $99 flat price.
+    const inv = await request(s).get(`/jobs/${jobId}/invoice`).set(await auth('customer')).expect(200);
+    expect(inv.body).toMatchObject({ subtotal_cents: 9900, tax_total_cents: 1483, total_cents: 11383, currency: 'cad' });
+    expect(inv.body.tax_lines.map((t: { name: string }) => t.name)).toEqual(['GST', 'QST']);
+    expect(inv.body.technician_payout_cents).toBeUndefined(); // the split is internal
+    const adminView = await request(s).get(`/jobs/${jobId}/invoice`).set(await auth('admin')).expect(200);
+    expect(adminView.body).toMatchObject({ technician_payout_cents: 6930, platform_fee_cents: 2970 });
+    const html = await request(s).get(`/invoices/${inv.body.id}/html`).set(await auth('customer')).expect(200);
+    expect(html.headers['content-type']).toContain('text/html');
+    expect(html.text).toContain(inv.body.number);
+    expect(html.text).toContain('$113.83');
+    await request(s).get(`/invoices/${inv.body.id}/html`).set(await auth('other')).expect(404);
+    expect((await request(s).get('/invoices').set(await auth('customer')).expect(200)).body).toHaveLength(1);
   });
 
   it('auto-match rings the best tech immediately', async () => {
@@ -160,5 +196,35 @@ describe.skipIf(!url)('API', () => {
     await request(s).post(`/jobs/${created.body.id}/submit`).set(await auth('other')).expect(201);
     const cands = await request(s).get(`/jobs/${created.body.id}/candidates`).set(await auth('other')).expect(200);
     expect(cands.body).toEqual([expect.objectContaining({ technicianId: ids.tech, etaMinutes: 0, distanceKm: null, priceCents: 12900 })]);
+  });
+
+  it('business accounts: contacts request support for the company and the invoice is addressed to it', async () => {
+    const s = app.getHttpServer();
+    const org = await request(s).post('/organizations').set(await auth('customer'))
+      .send({ legalName: 'Acme Dental Inc.', billingEmail: 'ap@acme.test', gstNumber: '123456789RT0001' });
+    expect(org.status, JSON.stringify(org.body)).toBe(201);
+    // add an existing user as a contact, and invite someone who hasn't signed up yet
+    await sql`update profiles set email = 'other@test.ca' where id = ${ids.other}`;
+    const c1 = await request(s).post(`/organizations/${org.body.id}/contacts`).set(await auth('customer')).send({ email: 'other@test.ca', jobTitle: 'Office manager' });
+    expect(c1.status, JSON.stringify(c1.body)).toBe(201);
+    expect(c1.body).toEqual({ added: true, invited: false });
+    expect((await request(s).post(`/organizations/${org.body.id}/contacts`).set(await auth('customer')).send({ email: 'new@acme.test' }).expect(201)).body).toEqual({ added: false, invited: true });
+    // only owners manage contacts
+    await request(s).post(`/organizations/${org.body.id}/contacts`).set(await auth('other')).send({ email: 'x@y.z' }).expect(404);
+
+    const job = await request(s).post('/jobs').set(await auth('other'))
+      .send({ serviceId: await service('router-config'), lat: 45.4215, lng: -73.5674 + 0.001, organizationId: org.body.id, countryCode: 'CA' });
+    expect(job.status, JSON.stringify(job.body)).toBe(201);
+    await sql`update jobs set status = 'searching' where id = ${job.body.id}`;
+    await sql`update jobs set status = 'offered' where id = ${job.body.id}`;
+    await sql`update jobs set status = 'accepted', assigned_technician_id = ${ids.tech} where id = ${job.body.id}`;
+    for (const st of ['en_route', 'arrived', 'in_progress', 'pending_completion', 'completed']) await sql`update jobs set status = ${st}::job_status where id = ${job.body.id}`;
+    // the business owner can see the contact's invoice; it is billed to the business
+    const inv = await request(s).get(`/jobs/${job.body.id}/invoice`).set(await auth('customer')).expect(200);
+    expect(inv.body.bill_to).toMatchObject({ name: 'Acme Dental Inc.', contact: 'Other', email: 'ap@acme.test', gst_number: '123456789RT0001' });
+
+    // a stranger can't request support for the business
+    await request(s).post('/jobs').set(await auth('admin'))
+      .send({ serviceId: await service('router-config'), lat: 45.5, lng: -73.56, organizationId: org.body.id }).expect(403);
   });
 });

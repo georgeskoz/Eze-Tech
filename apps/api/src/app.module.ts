@@ -8,6 +8,9 @@ import { CatalogController, JobsController } from './jobs/jobs.controller.js';
 import { JobsService } from './jobs/jobs.service.js';
 import { OffersController } from './offers/offers.controller.js';
 import { TechniciansController } from './technicians/technicians.controller.js';
+import { InvoicesController } from './invoices/invoices.controller.js';
+import { LegalController, LegalService } from './legal/legal.controller.js';
+import { OrganizationsController } from './organizations/organizations.controller.js';
 
 @Controller('health')
 class HealthController {
@@ -21,12 +24,13 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, CatalogController, JobsController, OffersController, TechniciansController],
+  controllers: [HealthController, CatalogController, JobsController, OffersController, TechniciansController, InvoicesController, LegalController, OrganizationsController],
   providers: [
     { provide: SQL, useFactory: () => createSql() },
     { provide: DISPATCH_CONFIG, useFactory: () => dispatchConfigFromEnv() },
     { provide: AUTH_VERIFIER, useFactory: () => supabaseVerifier() },
     JobsService,
+    LegalService,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
 })

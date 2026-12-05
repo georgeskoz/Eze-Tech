@@ -8,6 +8,8 @@ export interface WhereAmI {
   city: string | null;
   region: string | null;
   countryCode: string | undefined;
+  /** Province/state code (e.g. QC, ON) for sales tax. */
+  regionCode: string | undefined;
 }
 
 /**
@@ -30,6 +32,7 @@ export function useWhereAmI() {
         city: place?.city ?? place?.subregion ?? null,
         region: place?.region ?? null,
         countryCode: place?.isoCountryCode ?? undefined,
+        regionCode: toRegionCode(place?.region),
       });
       setError(null);
     } catch (e) {
@@ -42,4 +45,20 @@ export function useWhereAmI() {
   }, [refresh]);
 
   return { where, error, refresh };
+}
+
+// Province names as phones report them (English and French) -> codes used for sales tax.
+const CA_PROVINCES: Record<string, string> = {
+  alberta: 'AB', 'british columbia': 'BC', 'colombie-britannique': 'BC', manitoba: 'MB', 'new brunswick': 'NB',
+  'nouveau-brunswick': 'NB', 'newfoundland and labrador': 'NL', 'terre-neuve-et-labrador': 'NL', 'nova scotia': 'NS',
+  'nouvelle-écosse': 'NS', 'northwest territories': 'NT', 'territoires du nord-ouest': 'NT', nunavut: 'NU', ontario: 'ON',
+  'prince edward island': 'PE', 'île-du-prince-édouard': 'PE', quebec: 'QC', québec: 'QC', saskatchewan: 'SK', yukon: 'YT',
+};
+
+/** "Quebec" / "Québec" / "QC" -> "QC". US states usually come back as 2-letter codes already. */
+export function toRegionCode(region: string | null | undefined): string | undefined {
+  if (!region) return undefined;
+  const r = region.trim();
+  if (/^[A-Za-z]{2}$/.test(r)) return r.toUpperCase();
+  return CA_PROVINCES[r.toLowerCase()];
 }

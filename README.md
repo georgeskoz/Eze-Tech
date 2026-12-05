@@ -23,6 +23,14 @@ On-demand tech support: customers request help, nearby vetted technicians get a 
 - **On site or remote.** Each service can be offered on site, remotely, or both. On-site jobs go to technicians near the customer. Remote jobs go to any online technician who offers remote support, wherever they are.
 - **Card only.** Customers pay by card in the app (Stripe, Phase 3). There is no cash option anywhere, and the database rejects any other payment method.
 
+## Business accounts, invoices, tax and terms
+
+- **Business accounts.** A customer can register a business and add contact people (by email or phone). Contacts can request support for the business; the invoice is addressed to the business, and its owners see all of the business's jobs and invoices. Someone invited before they sign up joins automatically when they register.
+- **Invoices.** Completing a job issues an invoice automatically (`EZ-2026-001001`...), with the flat price, the sales taxes and the total. Customers can print it or share it as a PDF (email, messages, files) from the app; admins see every invoice in the portal under *Invoices*.
+- **70/30 split.** Technicians keep 70% of each job's pre-tax price and Eze-Tech keeps 30% (`platform_settings.technician_share_percent`). Technicians see what they will earn on the ringing offer.
+- **Sales tax.** Rates live in the `tax_rates` table, by country and province/state, and are applied where the service is supplied (the customer's location): GST 5% + QST 9.975% in Quebec, HST 13% in Ontario, GST 5% in Alberta, and so on. Repair labour is generally not taxed in California. To be confirmed by an accountant before launch.
+- **Terms and privacy.** Customers must accept the customer terms and the privacy policy before requesting help; technicians accept the technician agreement and the privacy policy before going online. Each acceptance is stored with the document version. Drafts for legal review are in `docs/legal/`.
+
 ## How dispatch works
 
 1. A customer picks a service, on site or remote. The job is saved as `draft`, then `searching` when they confirm.
@@ -53,7 +61,8 @@ pnpm --filter @eze/customer dev # Expo
 
 - Which cities open first (seeded: Ottawa, Gatineau, Montreal, Toronto, Los Angeles, plus Canada and US country prices).
 - The service list and every price (only the $99 Windows install is confirmed).
-- Eze-Tech's commission (`platform_settings.commission_percent`, placeholder 20).
+- Company legal name, address and GST/HST/QST registration numbers for invoices (`platform_settings`).
+- Tax treatment per province/state (accountant), and the legal drafts in `docs/legal/` (lawyer, plus French versions for Quebec).
 - App store identifiers: new ids `net.ezetech.customer` / `net.ezetech.pro`. Reusing the 2019 ids (`com.ezepostit.ezeuser` / `com.ezepostit.ezetech`) would update the old store listings instead, which needs the original store accounts.
 
 ## Roadmap

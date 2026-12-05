@@ -13,6 +13,8 @@ const CreateJob = z.object({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
   countryCode: z.string().length(2).optional(),
+  regionCode: z.string().max(10).optional(),
+  organizationId: z.uuid().optional(),
   addressText: z.string().max(300).optional(),
   matchMode: z.enum(['auto', 'customer_pick']).default('customer_pick'),
 });
@@ -20,6 +22,7 @@ const Where = z.object({
   lat: z.coerce.number().min(-90).max(90),
   lng: z.coerce.number().min(-180).max(180),
   country: z.string().length(2).optional(),
+  region: z.string().max(10).optional(),
 });
 const Pick = z.object({ technicianId: z.uuid() });
 const Cancel = z.object({ reason: z.string().max(500).optional() });
@@ -36,8 +39,8 @@ export class CatalogController {
   @Get('catalog')
   @Public()
   catalog(@Query() query: unknown) {
-    const { lat, lng, country } = parse(Where, query);
-    return this.jobs.catalog(lat, lng, country);
+    const { lat, lng, country, region } = parse(Where, query);
+    return this.jobs.catalog(lat, lng, country, region);
   }
 }
 

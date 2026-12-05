@@ -1,4 +1,4 @@
-import type { Catalog, Category, Service } from '@eze/client';
+import type { Catalog, Category, Organization, Service } from '@eze/client';
 import { BRAND, formatPrice } from '@eze/client';
 import type { DeliveryMode } from '@eze/shared';
 import { router, Stack } from 'expo-router';
@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { api, supabase } from '@/lib/supabase';
 import { Body, Button, Field, Screen, Title } from '@/lib/ui';
+import { useTermsGate } from '@/lib/useTermsGate';
 import { useWhereAmI } from '@/lib/useWhereAmI';
 
 /**
@@ -14,7 +15,10 @@ import { useWhereAmI } from '@/lib/useWhereAmI';
  * TODO(phase 2): AI self-help step before submitting, saved addresses, photos.
  */
 export default function Home() {
+  useTermsGate();
   const { where, error: whereError, refresh: refreshWhere } = useWhereAmI();
+  const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [forOrg, setForOrg] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [category, setCategory] = useState<Category | null>(null);
   const [service, setService] = useState<Service | null>(null);
@@ -22,6 +26,10 @@ export default function Home() {
   const [details, setDetails] = useState('');
   const [autoMatch, setAutoMatch] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.organizations.mine().then((o) => setOrgs(o.filter((x) => x.can_request))).catch(() => {});
+  }, []);
 
   // Prices and services follow the customer: whatever city they are in right now.
   useEffect(() => {
@@ -50,6 +58,8 @@ export default function Home() {
         lat: where.lat,
         lng: where.lng,
         countryCode: where.countryCode,
+        regionCode: where.regionCode,
+        organizationId: forOrg ?? undefined,
       });
       await api.jobs.submit(job.id);
       router.push({ pathname: '/job/[id]', params: { id: job.id } });
@@ -110,10 +120,23 @@ export default function Home() {
               <View style={{ flex: 1 }}><Body>Match me with the best technician automatically</Body></View>
               <Switch value={autoMatch} onValueChange={setAutoMatch} />
             </View>
-            <Body muted>You pay {formatPrice(service.priceCents, service.currency)} by card in the app when the job is done. Never pay a technician in cash.</Body>
+            {orgs.length > 0 && (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Pressable onPress={() => setForOrg(null)} style={chip(forOrg === null)}><Text>For me</Text></Pressable>
+                {orgs.map((o) => (
+                  <Pressable key={o.id} onPress={() => setForOrg(o.id)} style={chip(forOrg === o.id)}><Text>For {o.legal_name}</Text></Pressable>
+                ))}
+              </View>
+            )}
+            <Body muted>
+              You pay {formatPrice(service.priceCents, service.currency)}
+              {catalog?.taxes.length ? ` + ${catalog.taxes.map((t) => t.name).join(' + ')}` : ''} by card in the app when the job is done.
+              Your invoice will be in the app. Never pay a technician in cash.
+            </Body>
             <Button label={autoMatch ? 'Find me a technician' : 'See available technicians'} onPress={request} busy={busy} />
           </>
         )}
+        <Button label="Business account" variant="secondary" onPress={() => router.push('/business')} />
         <Button label="Sign out" variant="secondary" onPress={() => supabase.auth.signOut()} />
       </ScrollView>
     </Screen>

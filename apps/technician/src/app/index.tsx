@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Switch, Text, View } from 'react-native';
 import { api, supabase } from '@/lib/supabase';
 import { useCountdown } from '@/lib/useCountdown';
+import { useTermsGate } from '@/lib/useTermsGate';
 import { Body, Button, Screen, Title } from '@/lib/ui';
 
 /**
@@ -14,6 +15,7 @@ import { Body, Button, Screen, Title } from '@/lib/ui';
  * job flow screens, onboarding and document upload.
  */
 export default function Home() {
+  useTermsGate();
   const [online, setOnline] = useState(false);
   const [offer, setOffer] = useState<CurrentOffer | null>(null);
   const [busy, setBusy] = useState(false);
@@ -103,9 +105,9 @@ export default function Home() {
             {offer.delivery_mode === 'remote'
               ? 'Remote support'
               : `${offer.eta_minutes ?? '?'} min away${offer.distance_m != null ? ` · ${(offer.distance_m / 1000).toFixed(1)} km` : ''}`}
-            {' · '}
-            {formatPrice(offer.price_cents, offer.currency)} job, paid in the app
           </Body>
+          <Text style={{ fontSize: 22, fontWeight: '800' }}>You earn {formatPrice(offer.payout_cents, offer.currency)}</Text>
+          <Body>Paid to you through the app. Customers pay by card only; never accept cash.</Body>
           <Button label="Accept" onPress={() => respond(true)} busy={busy} variant="secondary" />
           <Button label="Decline" onPress={() => respond(false)} busy={busy} variant="danger" />
         </View>

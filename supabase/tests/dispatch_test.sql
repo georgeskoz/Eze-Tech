@@ -31,10 +31,10 @@ select t, s.id, 3 from unnest(array['00000000-0000-0000-0000-00000000a001','0000
 cross join public.skills s where s.slug in ('wifi', 'routers');
 
 -- Job
-insert into public.jobs (id, customer_id, title, required_skill_ids, location, status)
+insert into public.jobs (id, customer_id, title, required_skill_ids, location, status, price_cents, currency, tax_country_code, tax_region_code)
 select '00000000-0000-0000-0000-000000000b01'::uuid, '00000000-0000-0000-0000-00000000c001', 'Wi-Fi keeps dropping',
        array(select id from public.skills where slug in ('wifi', 'routers')),
-       'SRID=4326;POINT(-73.5674 45.5019)'::geography, 'draft';
+       'SRID=4326;POINT(-73.5674 45.5019)'::geography, 'draft', 9900, 'cad', 'CA', 'QC';
 
 do $$
 declare
@@ -118,6 +118,21 @@ begin
   update public.jobs set status = 'pending_completion' where id = v_job;
   update public.jobs set status = 'completed' where id = v_job;
   assert (select jobs_completed from public.technicians where id = v_cy) = 1, 'completed counter';
+
+  -- Completing the job issued its invoice: $99 + GST 4.95 + QST 9.88 (Quebec), tech keeps 70% of the pre-tax price.
+  assert (select subtotal_cents from public.invoices where job_id = v_job) = 9900, 'invoice subtotal';
+  assert (select tax_total_cents from public.invoices where job_id = v_job) = 495 + 988,
+    format('QC taxes %s', (select tax_lines from public.invoices where job_id = v_job));
+  assert (select total_cents from public.invoices where job_id = v_job) = 11383, 'invoice total';
+  assert (select technician_payout_cents from public.invoices where job_id = v_job) = 6930, 'tech keeps 70%';
+  assert (select platform_fee_cents from public.invoices where job_id = v_job) = 2970, 'Eze-Tech keeps 30%';
+  assert (select number from public.invoices where job_id = v_job) ~ '^EZ-\d{4}-\d{6}$', 'invoice number format';
+  assert (public.issue_invoice(v_job)).id = (select id from public.invoices where job_id = v_job), 'issuing twice returns the same invoice';
+
+  -- Other places: Ontario HST only; Alberta GST only; California labour untaxed.
+  assert (select array_agg(name || ':' || amount_cents order by name) from public.compute_taxes('CA', 'ON', 9900)) = array['HST:1287'], 'ON';
+  assert (select array_agg(name || ':' || amount_cents order by name) from public.compute_taxes('CA', 'AB', 9900)) = array['GST:495'], 'AB';
+  assert (select count(*) from public.compute_taxes('US', 'CA', 12900)) = 0, 'California labour';
   insert into public.reviews (job_id, customer_id, technician_id, rating) values (v_job, '00000000-0000-0000-0000-00000000c001', v_cy, 5);
   assert (select rating_avg from public.technicians where id = v_cy) = 5.00, 'rating updated';
 
@@ -157,16 +172,38 @@ begin
           (public.resolve_market(34.05, -118.25, 'US')).id)) = 12900, 'LA city price overrides US price';
 end $$;
 
+-- Business accounts: an invited contact joins the business when they sign up; terms acceptance is tracked.
+insert into public.organizations (id, legal_name, billing_email, created_by)
+values ('00000000-0000-0000-0000-00000000f001', 'Acme Dental Inc.', 'ap@acme.test', '00000000-0000-0000-0000-00000000c001');
+insert into public.organization_members (organization_id, profile_id, role)
+values ('00000000-0000-0000-0000-00000000f001', '00000000-0000-0000-0000-00000000c001', 'owner');
+insert into public.organization_invites (organization_id, email, full_name)
+values ('00000000-0000-0000-0000-00000000f001', 'Front.Desk@acme.test', 'Front Desk');
+insert into auth.users (id, email, raw_user_meta_data)
+values ('00000000-0000-0000-0000-00000000c003', 'front.desk@acme.test', '{"full_name":"Fran Desk"}');
+do $$ begin
+  assert exists (select 1 from public.organization_members where profile_id = '00000000-0000-0000-0000-00000000c003'
+                 and organization_id = '00000000-0000-0000-0000-00000000f001' and role = 'member'), 'invite accepted on sign-up';
+  assert not public.has_accepted_current_terms('00000000-0000-0000-0000-00000000c003', 'customer'), 'terms not yet accepted';
+  insert into public.legal_acceptances (profile_id, document_id)
+  select '00000000-0000-0000-0000-00000000c003', id from public.legal_documents where kind in ('terms_customer', 'privacy') and is_current;
+  assert public.has_accepted_current_terms('00000000-0000-0000-0000-00000000c003', 'customer'), 'customer terms accepted';
+  assert not public.has_accepted_current_terms('00000000-0000-0000-0000-00000000c003', 'technician'), 'technician terms are separate';
+end $$;
+
 -- RLS: a customer sees their own jobs only, and cannot promote themselves
 set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000a002', false);
 do $$ begin
   assert (select count(*) from public.jobs) = 0, 'Bo (not involved anymore) sees no jobs';
+  assert (select count(*) from public.invoices) = 0, 'Bo sees no invoices';
+  assert (select count(*) from public.organizations) = 0, 'Bo sees no businesses';
   assert (select count(*) from public.public_technician_cards) = 4, 'public cards visible';
 end $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000c001', false);
 do $$ begin
   assert (select count(*) from public.jobs) = 3, 'customer sees own jobs';
+  assert (select count(*) from public.invoices) = 1, 'customer sees their invoice';
   assert (select count(*) from public.service_prices) >= 30, 'customers can read the price list';
   begin
     update public.service_prices set price_cents = 1;

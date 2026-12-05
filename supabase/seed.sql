@@ -101,8 +101,40 @@ join public.services s on s.slug = v.service_slug
 join public.markets m on m.slug = v.market_slug
 on conflict do nothing;
 
--- TODO(georges): Eze-Tech commission per job (percent of the flat price). 20 is a placeholder.
+-- Split of each job's pre-tax price (Georges, Dec 2026): technicians keep 70%, Eze-Tech keeps 30%.
+-- TODO(georges): company legal name, address and tax registration numbers for invoices.
 insert into public.platform_settings (key, value) values
-  ('commission_percent', '20'),
-  ('payment_methods', '["card"]')
-on conflict (key) do nothing;
+  ('technician_share_percent', '70'),
+  ('commission_percent', '30'),
+  ('payment_methods', '["card"]'),
+  ('company_legal_name', '"Eze-Tech Inc. (TODO legal name)"'),
+  ('company_address', '"TODO address"'),
+  ('company_billing_email', '"billing@eze-tech.net"'),
+  ('gst_hst_number', '"TODO GST/HST number"'),
+  ('qst_number', '"TODO QST number"')
+on conflict (key) do update set value = excluded.value;
+
+-- Sales tax on services (rates checked Dec 2026, taxtips.ca / CDTFA). TODO(accountant): confirm, especially
+-- BC/MB/SK PST on services and US states.
+insert into public.tax_rates (country_code, region_code, name, rate, registration_setting, sort_order, note) values
+  ('CA', null, 'GST', 5, 'gst_hst_number', 1, 'Federal GST everywhere without HST'),
+  ('CA', 'QC', 'QST', 9.975, 'qst_number', 2, 'Quebec sales tax, not compounded on GST'),
+  ('CA', 'ON', 'HST', 13, 'gst_hst_number', 1, 'Replaces GST in Ontario'),
+  ('CA', 'NB', 'HST', 15, 'gst_hst_number', 1, null),
+  ('CA', 'NL', 'HST', 15, 'gst_hst_number', 1, null),
+  ('CA', 'PE', 'HST', 15, 'gst_hst_number', 1, null),
+  ('CA', 'NS', 'HST', 14, 'gst_hst_number', 1, null),
+  ('US', 'CA', 'Sales tax', 0, null, 1, 'California generally does not tax repair/installation labour (CDTFA Pub 108); parts would be taxable')
+on conflict do nothing;
+
+-- In HST provinces the HST row replaces GST: GST is skipped where an HST row exists for the region.
+-- (handled below by a GST exclusion row: a 0% GST for each HST province)
+insert into public.tax_rates (country_code, region_code, name, rate, sort_order, note)
+select 'CA', r, 'GST', 0, 1, 'Included in HST' from unnest(array['ON', 'NB', 'NL', 'PE', 'NS']) r;
+
+-- Terms and privacy policy. TODO(lawyer): drafts in docs/legal, to be reviewed and published at these addresses.
+insert into public.legal_documents (kind, language, version, title, url, is_current) values
+  ('terms_customer', 'en', '2026-12-draft', 'Terms of Service for Customers', 'https://eze-tech.net/legal/terms-customers', true),
+  ('terms_technician', 'en', '2026-12-draft', 'Technician Services Agreement', 'https://eze-tech.net/legal/terms-technicians', true),
+  ('privacy', 'en', '2026-12-draft', 'Privacy Policy', 'https://eze-tech.net/legal/privacy', true)
+on conflict do nothing;
