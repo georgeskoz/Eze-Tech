@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { FR } from '../../client/src/fr.js';
 
 const root = join(__dirname, '..', '..', '..');
-const sources = ['apps/customer/src', 'apps/technician/src'];
+const sources = ['apps/customer/src', 'apps/technician/src', 'apps/admin/src'];
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {
@@ -23,9 +23,11 @@ export function keysIn(src: string): string[] {
   const lit = /\bt\(\s*(['"])((?:\\.|(?!\1).)*)\1/g;
   for (const m of src.matchAll(lit)) keys.push(m[2]!.replace(/\\(['"\\])/g, '$1'));
   // const STATUS_TEXT = { a: '...', ... } / LEVELS = ['', 'Basic', ...] / OUTCOME_TEXT, and 'done' messages passed to run().
-  for (const block of src.matchAll(/const (?:STATUS_TEXT|OUTCOME_TEXT|PAYMENT_TEXT|LEVELS)[^=]*=\s*[[{]([\s\S]*?)[\]}];/g)) {
+  for (const block of src.matchAll(/const (?:[A-Z_]+_TEXT|LEVELS)[^=]*=\s*[[{]([\s\S]*?)[\]}];/g)) {
     for (const v of block[1]!.matchAll(/'([^']*)'(?!\s*:)/g)) if (v[1]) keys.push(v[1]);
   }
+  // Option lists: { value: 'x', label: 'Shown text' }
+  for (const m of src.matchAll(/\blabel: '([^']+)'/g)) keys.push(m[1]!);
   for (const m of src.matchAll(/run\([^;]*?,\s*(['"])((?:\\.|(?!\1).)+)\1\)/g)) keys.push(m[2]!);
   return keys;
 }

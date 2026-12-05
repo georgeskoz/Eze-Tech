@@ -1,6 +1,7 @@
 'use client';
 import type { TechnicianProfile, TechnicianStatus } from '@eze/client';
-import { DOCUMENT_KINDS } from '@eze/client';
+import { DOCUMENT_KINDS, locale, t } from '@eze/client';
+import { techStatus } from '@/lib/lang';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
@@ -13,6 +14,7 @@ const TABS: { status: TechnicianStatus; label: string }[] = [
   { status: 'suspended', label: 'Suspended' },
 ];
 const LEVELS = ['', 'Basic', 'Good', 'Expert'];
+const DOC_STATUS_TEXT: Record<string, string> = { submitted: 'to check', accepted: 'accepted', rejected: 'rejected' };
 
 /**
  * Technician approval queue. Approving accepts the submitted documents and marks the claimed skills verified.
@@ -29,7 +31,7 @@ export default function Technicians() {
     try {
       const list = await api.admin.technicians(tab);
       // Waiting for review: only those who actually sent their profile, oldest first.
-      setRows(tab === 'pending_review' ? list.filter((t) => t.submitted_at).reverse() : list);
+      setRows(tab === 'pending_review' ? list.filter((x) => x.submitted_at).reverse() : list);
     } catch (e) {
       setError((e as Error).message);
       setRows([]);
@@ -39,7 +41,7 @@ export default function Technicians() {
 
   async function openDoc(path: string) {
     const { data, error: err } = await supabase.storage.from('technician-documents').createSignedUrl(path, 300);
-    if (err || !data) return alert(err?.message ?? 'Could not open the file');
+    if (err || !data) return alert(err?.message ?? t('Could not open the file'));
     window.open(data.signedUrl, '_blank', 'noopener');
   }
 
@@ -56,7 +58,7 @@ export default function Technicians() {
   }
 
   const withNote = (question: string, fn: (note: string) => Promise<unknown>) => () => {
-    const note = prompt(question)?.trim();
+    const note = prompt(t(question))?.trim();
     if (!note || note.length < 3) return Promise.resolve();
     return fn(note);
   };
@@ -64,71 +66,71 @@ export default function Technicians() {
   return (
     <main>
       <header>
-        <h1><span className="brand" />Technicians</h1>
-        <Link href="/">Back to dashboard</Link>
+        <h1><span className="brand" />{t('Technicians')}</h1>
+        <Link href="/" style={{ marginRight: 90 }}>{t('Back to dashboard')}</Link>
       </header>
       <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        {TABS.map((t) => (
-          <button key={t.status} onClick={() => setTab(t.status)} style={{ background: tab === t.status ? 'var(--yellow)' : '#fff', border: '1px solid #ddd' }}>
-            {t.label}
+        {TABS.map((x) => (
+          <button key={x.status} onClick={() => setTab(x.status)} style={{ background: tab === x.status ? 'var(--yellow)' : '#fff', border: '1px solid #ddd' }}>
+            {t(x.label)}
           </button>
         ))}
       </div>
       {error && <p style={{ color: '#c2410c' }}>{error}</p>}
-      {rows?.length === 0 && !error && <p className="muted">Nobody here.</p>}
+      {rows?.length === 0 && !error && <p className="muted">{t('Nobody here.')}</p>}
       <div style={{ display: 'grid', gap: 14 }}>
-        {rows?.map((t) => (
-          <section key={t.id} style={{ background: '#fff', borderRadius: 12, padding: 18, display: 'grid', gap: 8 }}>
+        {rows?.map((p) => (
+          <section key={p.id} style={{ background: '#fff', borderRadius: 12, padding: 18, display: 'grid', gap: 8 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
               <div>
-                <strong style={{ fontSize: 18 }}>{t.full_name ?? 'No name yet'}</strong>{' '}
-                <span className="pill">{t.status}</span>
+                <strong style={{ fontSize: 18 }}>{p.full_name ?? t('No name yet')}</strong>{' '}
+                <span className="pill">{techStatus(p.status)}</span>
                 <div className="muted">
-                  {[t.phone, t.email].filter(Boolean).join(' · ')}
-                  {t.submitted_at ? ` · sent ${new Date(t.submitted_at).toLocaleString()}` : ' · not sent yet'}
+                  {[p.phone, p.email].filter(Boolean).join(' · ')}
+                  {p.submitted_at ? ` · ${t('sent {date}', { date: new Date(p.submitted_at).toLocaleString(locale()) })}` : ` · ${t('not sent yet')}`}
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'start' }}>
-                {t.status !== 'approved' && (
-                  <button disabled={busy === t.id || t.missing_documents.length > 0}
-                    title={t.missing_documents.length ? 'Required documents are missing' : undefined} onClick={() => act(t.id, () => api.admin.approve(t.id))}>Approve</button>
+                {p.status !== 'approved' && (
+                  <button disabled={busy === p.id || p.missing_documents.length > 0}
+                    title={p.missing_documents.length ? t('Required documents are missing') : undefined} onClick={() => act(p.id, () => api.admin.approve(p.id))}>{t('Approve')}</button>
                 )}
-                {t.status === 'pending_review' && (
-                  <button disabled={busy === t.id} style={{ background: '#fff', border: '1px solid #ddd' }}
-                    onClick={() => act(t.id, withNote('What should they fix? (they will see this)', (n) => api.admin.reject(t.id, n)))}>
-                    Ask for changes
+                {p.status === 'pending_review' && (
+                  <button disabled={busy === p.id} style={{ background: '#fff', border: '1px solid #ddd' }}
+                    onClick={() => act(p.id, withNote('What should they fix? (they will see this)', (n) => api.admin.reject(p.id, n)))}>
+                    {t('Ask for changes')}
                   </button>
                 )}
-                {t.status === 'approved' && (
-                  <button disabled={busy === t.id} style={{ background: '#c2410c', color: '#fff' }}
-                    onClick={() => act(t.id, withNote('Reason for suspending (they will see this)', (n) => api.admin.suspend(t.id, n)))}>
-                    Suspend
+                {p.status === 'approved' && (
+                  <button disabled={busy === p.id} style={{ background: '#c2410c', color: '#fff' }}
+                    onClick={() => act(p.id, withNote('Reason for suspending (they will see this)', (n) => api.admin.suspend(p.id, n)))}>
+                    {t('Suspend')}
                   </button>
                 )}
               </div>
             </div>
-            {t.missing_documents.length > 0 && (
-              <div style={{ color: '#c2410c' }}>Can't approve yet. Missing: {t.missing_documents.join('; ')}.</div>
+            {p.missing_documents.length > 0 && (
+              <div style={{ color: '#c2410c' }}>{t('Cannot approve yet. Missing: {docs}.', { docs: p.missing_documents.map((d) => t(d)).join('; ') })}</div>
             )}
-            {t.documents.some((d) => d.kind === 'government_id') && t.status !== 'approved' && (
-              <div className="muted">Check that the ID shows they can work in Canada or the USA (passport, citizenship or PR card, work permit, green card).</div>
+            {p.documents.some((d) => d.kind === 'government_id') && p.status !== 'approved' && (
+              <div className="muted">{t('Check that the ID shows they can work in Canada or the USA (passport, citizenship or PR card, work permit, green card).')}</div>
             )}
-            {t.review_note && <div>Note: {t.review_note}</div>}
-            {t.bio && <div>{t.bio}</div>}
+            {p.review_note && <div>{t('Note: {note}', { note: p.review_note })}</div>}
+            {p.bio && <div>{p.bio}</div>}
             <div>
-              {[t.offers_onsite && `On site within ${t.service_radius_km} km`, t.offers_remote && 'Remote support'].filter(Boolean).join(' · ')}
-              {t.status === 'approved' && ` · ★ ${t.rating_avg ?? 'New'} (${t.rating_count}) · ${t.jobs_completed} jobs · ${t.is_online ? 'online' : 'offline'}`}
+              {[p.offers_onsite && t('On site within {km} km', { km: p.service_radius_km }), p.offers_remote && t('Remote support')].filter(Boolean).join(' · ')}
+              {p.status === 'approved' && ` · ★ ${p.rating_avg ?? t('New')} (${p.rating_count}) · ${t('{n} jobs', { n: p.jobs_completed })} · ${p.is_online ? t('online') : t('offline')}`}
             </div>
             <div>
-              <span className="muted">Skills: </span>
-              {t.skills.length ? t.skills.map((s) => `${s.name} (${LEVELS[s.proficiency]}${s.verified ? ', verified' : ''})`).join(', ') : 'none'}
+              <span className="muted">{t('Skills:')} </span>
+              {p.skills.length ? p.skills.map((s) => `${s.name} (${t(LEVELS[s.proficiency]!)}${s.verified ? `, ${t('verified')}` : ''})`).join(', ') : t('none')}
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <span className="muted">Documents: </span>
-              {t.documents.length === 0 && <span>none</span>}
-              {t.documents.map((d) => (
+              <span className="muted">{t('Documents:')} </span>
+              {p.documents.length === 0 && <span>{t('none')}</span>}
+              {p.documents.map((d) => (
                 <button key={d.id} onClick={() => openDoc(d.storage_path)} style={{ background: '#f7f7f5', border: '1px solid #ddd', padding: '4px 10px' }}>
-                  {DOCUMENT_KINDS.find((k) => k.kind === d.kind)?.label.replace(' (required)', '') ?? d.kind} · {d.status}
+                  {t(DOCUMENT_KINDS.find((k) => k.kind === d.kind)?.label ?? d.kind).replace(t(' (required)'), '')} · {t(DOC_STATUS_TEXT[d.status] ?? d.status)}
                 </button>
               ))}
             </div>
