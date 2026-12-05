@@ -1,4 +1,4 @@
-import type { JobStatus, MatchMode } from '@eze/shared';
+import type { DeliveryMode, JobStatus, MatchMode } from '@eze/shared';
 
 /** Brand colours carried over from the 2019 apps. */
 export const BRAND = {
@@ -17,15 +17,56 @@ export class ApiError extends Error {
   }
 }
 
+export interface Service {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  priceCents: number;
+  currency: string;
+  deliveryModes: DeliveryMode[];
+  estimatedMinutes: number | null;
+}
+export interface Category {
+  id: string;
+  slug: string;
+  name: string;
+  icon: string | null;
+  services: Service[];
+}
+
+export interface Market {
+  id: string;
+  slug: string;
+  name: string;
+  kind: 'city' | 'country';
+  country_code: string;
+  region: string | null;
+  currency: string;
+}
+export interface Catalog {
+  /** null when Eze-Tech doesn't operate where the customer is yet */
+  market: Market | null;
+  categories: Category[];
+}
+
+export const formatPrice = (cents: number | null | undefined, currency = 'cad') =>
+  cents == null ? '' : new Intl.NumberFormat('en-CA', { style: 'currency', currency: currency.toUpperCase(), maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
+
 export interface Job {
   id: string;
   status: JobStatus;
   match_mode: MatchMode;
+  delivery_mode: DeliveryMode;
+  service_id: string | null;
+  price_cents: number | null;
+  currency: string;
+  payment_status: string;
   title: string;
   description: string | null;
   assigned_technician_id: string | null;
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
   created_at: string;
 }
 
@@ -33,10 +74,11 @@ export interface Candidate {
   technicianId: string;
   name: string | null;
   etaMinutes: number;
-  distanceKm: number;
+  /** null for remote support */
+  distanceKm: number | null;
   ratingAvg: number | null;
   ratingCount: number;
-  hourlyRateCents: number;
+  priceCents: number | null;
   matchScore: number;
 }
 
@@ -49,6 +91,9 @@ export interface CurrentOffer {
   title: string;
   description: string | null;
   address_text: string | null;
+  delivery_mode: DeliveryMode;
+  price_cents: number | null;
+  currency: string;
 }
 
 /** Typed client for the Eze-Tech API. getToken returns the Supabase access token of the signed-in user. */
@@ -71,8 +116,10 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
 
   return {
     health: () => call<{ ok: boolean }>('GET', '/health'),
+    catalog: (where: { lat: number; lng: number; countryCode?: string }) =>
+      call<Catalog>('GET', `/catalog?lat=${where.lat}&lng=${where.lng}${where.countryCode ? `&country=${where.countryCode}` : ''}`),
     jobs: {
-      create: (input: { title: string; description?: string; lat: number; lng: number; addressText?: string; matchMode: MatchMode; requiredSkillIds?: string[]; categoryId?: string }) =>
+      create: (input: { serviceId: string; deliveryMode: DeliveryMode; description?: string; lat: number; lng: number; countryCode?: string; addressText?: string; matchMode: MatchMode }) =>
         call<Job>('POST', '/jobs', input),
       get: (id: string) => call<Job>('GET', `/jobs/${id}`),
       submit: (id: string) => call<{ job: Job; dispatch: string }>('POST', `/jobs/${id}/submit`),

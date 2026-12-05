@@ -1,5 +1,5 @@
 import type { Candidate, Job } from '@eze/client';
-import { BRAND } from '@eze/client';
+import { BRAND, formatPrice } from '@eze/client';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, Text, View } from 'react-native';
@@ -61,6 +61,9 @@ export default function JobScreen() {
     <Screen>
       <Stack.Screen options={{ title: job.title }} />
       <Title>{STATUS_TEXT[job.status] ?? job.status}</Title>
+      <Body muted>
+        {job.delivery_mode === 'remote' ? 'Remote support' : 'On-site visit'} · {formatPrice(job.price_cents, job.currency)} flat price, paid by card in the app
+      </Body>
       {candidates.length > 0 && <Body muted>Pick a technician. They have 30 seconds to accept.</Body>}
       <FlatList
         data={candidates}
@@ -71,8 +74,8 @@ export default function JobScreen() {
             <Text style={{ fontSize: 17, fontWeight: '600' }}>{item.name ?? 'Technician'}</Text>
             <View style={{ flexDirection: 'row', gap: 12 }}>
               <Text>★ {item.ratingAvg?.toFixed(1) ?? 'New'} ({item.ratingCount})</Text>
-              <Text>{item.etaMinutes} min away</Text>
-              <Text>${(item.hourlyRateCents / 100).toFixed(0)}/h</Text>
+              <Text>{item.distanceKm == null ? 'Remote' : `${item.etaMinutes} min away`}</Text>
+              <Text>{formatPrice(item.priceCents, job.currency)}</Text>
             </View>
             <Text style={{ color: BRAND.green }}>{item.matchScore}% match</Text>
           </Pressable>

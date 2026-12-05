@@ -1,23 +1,45 @@
-import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { JOB_STATUSES } from '@eze/shared';
 import { z } from 'zod';
-import { CurrentUser, Roles, type AuthUser } from '../auth/auth.guard.js';
+import { CurrentUser, Public, Roles, type AuthUser } from '../auth/auth.guard.js';
 import { parse } from '../common/zod.js';
 import { JobsService } from './jobs.service.js';
 
 const CreateJob = z.object({
-  title: z.string().trim().min(3).max(140),
+  serviceId: z.uuid(),
+  deliveryMode: z.enum(['onsite', 'remote']).default('onsite'),
+  title: z.string().trim().min(3).max(140).optional(),
   description: z.string().trim().max(4000).optional(),
-  categoryId: z.uuid().optional(),
-  requiredSkillIds: z.array(z.uuid()).max(10).default([]),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
+  countryCode: z.string().length(2).optional(),
   addressText: z.string().max(300).optional(),
   matchMode: z.enum(['auto', 'customer_pick']).default('customer_pick'),
+});
+const Where = z.object({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  country: z.string().length(2).optional(),
 });
 const Pick = z.object({ technicianId: z.uuid() });
 const Cancel = z.object({ reason: z.string().max(500).optional() });
 const SetStatus = z.object({ status: z.enum(JOB_STATUSES) });
+
+@Controller()
+export class CatalogController {
+  constructor(@Inject(JobsService) private readonly jobs: JobsService) {}
+
+  /**
+   * Where am I and what does it cost here? Returns the market (city, or country fallback) for the phone's location and
+   * the local price list. Public so the app can show the city and prices before sign-in.
+   */
+  @Get('catalog')
+  @Public()
+  catalog(@Query() query: unknown) {
+    const { lat, lng, country } = parse(Where, query);
+    return this.jobs.catalog(lat, lng, country);
+  }
+}
 
 @Controller('jobs')
 export class JobsController {

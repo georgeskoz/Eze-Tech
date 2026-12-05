@@ -63,18 +63,17 @@ create or replace function public.find_candidate_technicians(
   rating_count int,
   acceptance_rate double precision,
   completion_rate double precision,
-  hourly_rate_cents int,
   minutes_since_last_offer double precision
 )
 language sql stable security definer set search_path = public, extensions as $$
   with job as (
-    select j.id, j.location, j.required_skill_ids, coalesce(array_length(j.required_skill_ids, 1), 0) as n_req
+    select j.id, j.location, j.delivery_mode, j.required_skill_ids, coalesce(array_length(j.required_skill_ids, 1), 0) as n_req
     from public.jobs j where j.id = p_job_id
   )
   select
     t.id,
     p.full_name,
-    st_distance(t.last_location, job.location) as distance_m,
+    case when job.delivery_mode = 'remote' then null else st_distance(t.last_location, job.location) end as distance_m,
     case when job.n_req = 0 then 1.0
          else coalesce((select sum(ts.proficiency) / 3.0 from public.technician_skills ts
                         where ts.technician_id = t.id and ts.skill_id = any (job.required_skill_ids)), 0) / job.n_req
@@ -83,14 +82,18 @@ language sql stable security definer set search_path = public, extensions as $$
     t.rating_count,
     case when t.offers_received = 0 then null else t.offers_accepted::float / t.offers_received end,
     case when t.offers_accepted = 0 then null else t.jobs_completed::float / t.offers_accepted end,
-    t.hourly_rate_cents,
     case when t.last_offer_at is null then null else extract(epoch from now() - t.last_offer_at) / 60 end
   from job
   join public.technicians t on t.status = 'approved' and t.is_online
   join public.profiles p on p.id = t.id and not p.is_blocked
-  where t.last_location is not null
-    and t.last_location_at > now() - p_location_max_age
-    and st_dwithin(t.last_location, job.location, least(p_radius_km, t.service_radius_km) * 1000)
+  where (
+      -- remote support: any online tech who offers remote work, wherever they are
+      (job.delivery_mode = 'remote' and t.offers_remote)
+      or (job.delivery_mode = 'onsite' and t.offers_onsite
+          and t.last_location is not null
+          and t.last_location_at > now() - p_location_max_age
+          and st_dwithin(t.last_location, job.location, least(p_radius_km, t.service_radius_km) * 1000))
+    )
     -- not already offered this job
     and not exists (select 1 from public.job_offers o where o.job_id = job.id and o.technician_id = t.id)
     -- not ringing for another job
@@ -98,7 +101,8 @@ language sql stable security definer set search_path = public, extensions as $$
     -- not busy on an active job
     and not exists (select 1 from public.jobs a where a.assigned_technician_id = t.id
                     and a.status in ('accepted', 'en_route', 'arrived', 'in_progress'))
-  order by t.last_location <-> job.location
+  order by case when job.delivery_mode = 'remote' then null else t.last_location <-> job.location end nulls last,
+           t.rating_avg desc nulls last
   limit p_limit;
 $$;
 
@@ -158,8 +162,7 @@ begin
 
   update public.jobs j
   set status = 'accepted',
-      assigned_technician_id = v_offer.technician_id,
-      agreed_hourly_rate_cents = (select hourly_rate_cents from public.technicians where id = v_offer.technician_id)
+      assigned_technician_id = v_offer.technician_id
   where j.id = v_offer.job_id and j.status = 'offered';
   if not found then
     raise exception 'job % is no longer open', v_offer.job_id;  -- rolls back the offer update too

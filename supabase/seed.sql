@@ -1,29 +1,108 @@
--- Development seed. TODO(georges): starting categories and launch city are placeholders.
+-- Starting catalog. Categories from Georges (Dec 2026); the admin can rename, add, hide and re-price everything in the
+-- admin portal. TODO(georges): confirm the service list and every price below (only the $99 Windows install is his).
 insert into public.service_categories (slug, name, sort_order) values
-  ('computers', 'Computers & laptops', 1),
-  ('phones-tablets', 'Phones & tablets', 2),
-  ('home-network', 'Home Wi-Fi & networking', 3),
-  ('smart-home-tv', 'Smart home & TV', 4),
-  ('printers', 'Printers & peripherals', 5),
-  ('software-accounts', 'Software, email & accounts', 6)
+  ('hardware-repair', 'Hardware repair', 1),
+  ('software-repair', 'Software repair', 2),
+  ('networking', 'Networking & Wi-Fi', 3),
+  ('cyber-security', 'Cyber security', 4),
+  ('web-development', 'Web development', 5),
+  ('mobile-apps', 'Mobile apps', 6),
+  ('freelancers', 'Freelancers', 7),
+  ('phones-tablets', 'Phones & tablets', 8),
+  ('smart-home-tv', 'Smart home & TV', 9),
+  ('printers', 'Printers & peripherals', 10),
+  ('data-recovery', 'Data recovery & backup', 11),
+  ('cloud-email', 'Cloud, email & accounts', 12)
 on conflict (slug) do nothing;
 
 insert into public.skills (category_id, slug, name)
 select c.id, s.slug, s.name
 from (values
-  ('computers', 'windows-repair', 'Windows troubleshooting'),
-  ('computers', 'mac-repair', 'Mac troubleshooting'),
-  ('computers', 'virus-removal', 'Virus & malware removal'),
-  ('computers', 'data-recovery', 'Data recovery & backup'),
-  ('phones-tablets', 'iphone-setup', 'iPhone & iPad setup'),
-  ('phones-tablets', 'android-setup', 'Android setup'),
-  ('home-network', 'wifi-setup', 'Wi-Fi setup & coverage'),
-  ('home-network', 'router-config', 'Router & modem configuration'),
-  ('smart-home-tv', 'tv-mounting', 'TV & streaming setup'),
-  ('smart-home-tv', 'smart-devices', 'Smart home devices'),
-  ('printers', 'printer-setup', 'Printer setup & repair'),
-  ('software-accounts', 'email-setup', 'Email & account recovery'),
-  ('software-accounts', 'office-apps', 'Office & productivity apps')
+  ('hardware-repair', 'pc-hardware', 'PC & laptop hardware'),
+  ('hardware-repair', 'mac-hardware', 'Mac hardware'),
+  ('software-repair', 'windows', 'Windows'),
+  ('software-repair', 'macos', 'macOS'),
+  ('software-repair', 'virus-removal', 'Virus & malware removal'),
+  ('networking', 'wifi', 'Wi-Fi setup & coverage'),
+  ('networking', 'routers', 'Routers, modems & firewalls'),
+  ('cyber-security', 'security-audit', 'Security checkups'),
+  ('web-development', 'websites', 'Websites & WordPress'),
+  ('mobile-apps', 'app-dev', 'Mobile app development'),
+  ('freelancers', 'it-consulting', 'IT consulting'),
+  ('phones-tablets', 'ios-devices', 'iPhone & iPad'),
+  ('phones-tablets', 'android-devices', 'Android devices'),
+  ('smart-home-tv', 'smart-home', 'Smart home & TV'),
+  ('printers', 'printers', 'Printers & scanners'),
+  ('data-recovery', 'data-recovery', 'Data recovery & backup'),
+  ('cloud-email', 'email-cloud', 'Email, Microsoft 365 & Google Workspace')
 ) as s(category_slug, slug, name)
 join public.service_categories c on c.slug = s.category_slug
 on conflict (slug) do nothing;
+
+-- Services (prices are per market, below).
+insert into public.services (category_id, slug, name, description, delivery_modes, required_skill_ids, estimated_minutes, sort_order)
+select c.id, v.slug, v.name, v.description, v.modes::public.delivery_mode[],
+       array(select id from public.skills where slug = any (v.skills)), v.minutes, v.sort
+from (values
+  ('software-repair', 'windows-install', 'Windows 10/11 installation with updates', 'Clean install plus all Windows updates.', '{onsite,remote}', array['windows'], 120, 1),
+  ('software-repair', 'virus-removal', 'Virus & malware removal', null, '{onsite,remote}', array['virus-removal'], 90, 2),
+  ('software-repair', 'slow-computer', 'Slow computer tune-up', null, '{onsite,remote}', array['windows', 'macos'], 60, 3),
+  ('hardware-repair', 'laptop-screen', 'Laptop screen replacement (labour)', 'Parts billed separately.', '{onsite}', array['pc-hardware'], 90, 1),
+  ('hardware-repair', 'ssd-upgrade', 'SSD upgrade with data transfer (labour)', 'Parts billed separately.', '{onsite}', array['pc-hardware'], 120, 2),
+  ('networking', 'wifi-setup', 'Wi-Fi setup or dead-zone fix', null, '{onsite}', array['wifi', 'routers'], 90, 1),
+  ('networking', 'router-config', 'Router or modem configuration', null, '{onsite,remote}', array['routers'], 45, 2),
+  ('cyber-security', 'security-checkup', 'Home or small-office security checkup', null, '{onsite,remote}', array['security-audit'], 120, 1),
+  ('web-development', 'website-fix', 'Website fix (up to 1 issue)', null, '{remote}', array['websites'], 60, 1),
+  ('mobile-apps', 'app-consult', 'App idea consultation (1 hour)', null, '{remote}', array['app-dev'], 60, 1),
+  ('freelancers', 'it-consult', 'IT consultation (1 hour)', null, '{onsite,remote}', array['it-consulting'], 60, 1),
+  ('phones-tablets', 'phone-setup', 'New phone setup & data transfer', null, '{onsite,remote}', array['ios-devices', 'android-devices'], 45, 1),
+  ('smart-home-tv', 'tv-setup', 'TV & streaming setup', null, '{onsite}', array['smart-home'], 60, 1),
+  ('printers', 'printer-setup', 'Printer setup', null, '{onsite,remote}', array['printers'], 45, 1),
+  ('data-recovery', 'backup-setup', 'Backup setup', null, '{onsite,remote}', array['data-recovery'], 60, 1),
+  ('cloud-email', 'email-setup', 'Email or Microsoft 365 setup', null, '{remote,onsite}', array['email-cloud'], 45, 1)
+) as v(category_slug, slug, name, description, modes, skills, minutes, sort)
+join public.service_categories c on c.slug = v.category_slug
+on conflict (slug) do nothing;
+
+-- Markets. TODO(georges): confirm which cities open first. Country rows are the fallback for any other city.
+insert into public.markets (slug, name, kind, country_code, region, currency, timezone, center, radius_km) values
+  ('ca', 'Canada', 'country', 'CA', null, 'cad', null, null, null),
+  ('us', 'United States', 'country', 'US', null, 'usd', null, null, null),
+  ('ottawa', 'Ottawa', 'city', 'CA', 'ON', 'cad', 'America/Toronto', 'SRID=4326;POINT(-75.6972 45.4215)', 30),
+  ('gatineau', 'Gatineau', 'city', 'CA', 'QC', 'cad', 'America/Toronto', 'SRID=4326;POINT(-75.7013 45.4765)', 20),
+  ('montreal', 'Montreal', 'city', 'CA', 'QC', 'cad', 'America/Toronto', 'SRID=4326;POINT(-73.5674 45.5019)', 35),
+  ('toronto', 'Toronto', 'city', 'CA', 'ON', 'cad', 'America/Toronto', 'SRID=4326;POINT(-79.3832 43.6532)', 40),
+  ('los-angeles', 'Los Angeles', 'city', 'US', 'CA', 'usd', 'America/Los_Angeles', 'SRID=4326;POINT(-118.2437 34.0522)', 50)
+on conflict (slug) do nothing;
+
+-- Flat prices in cents, in each market's currency. TODO(georges): every price is a placeholder except the $99
+-- Windows install. Canada and US country prices apply in any city without its own price.
+insert into public.service_prices (service_id, market_id, price_cents)
+select s.id, m.id, v.price
+from (values
+  ('windows-install', 'ca', 9900), ('windows-install', 'us', 9900), ('windows-install', 'los-angeles', 12900),
+  ('virus-removal', 'ca', 8900), ('virus-removal', 'us', 8900),
+  ('slow-computer', 'ca', 7900), ('slow-computer', 'us', 7900),
+  ('laptop-screen', 'ca', 12900), ('laptop-screen', 'us', 12900),
+  ('ssd-upgrade', 'ca', 11900), ('ssd-upgrade', 'us', 11900),
+  ('wifi-setup', 'ca', 9900), ('wifi-setup', 'us', 9900), ('wifi-setup', 'los-angeles', 12900),
+  ('router-config', 'ca', 6900), ('router-config', 'us', 6900),
+  ('security-checkup', 'ca', 14900), ('security-checkup', 'us', 14900),
+  ('website-fix', 'ca', 9900), ('website-fix', 'us', 9900),
+  ('app-consult', 'ca', 9900), ('app-consult', 'us', 9900),
+  ('it-consult', 'ca', 8900), ('it-consult', 'us', 8900),
+  ('phone-setup', 'ca', 5900), ('phone-setup', 'us', 5900),
+  ('tv-setup', 'ca', 7900), ('tv-setup', 'us', 7900),
+  ('printer-setup', 'ca', 5900), ('printer-setup', 'us', 5900),
+  ('backup-setup', 'ca', 6900), ('backup-setup', 'us', 6900),
+  ('email-setup', 'ca', 6900), ('email-setup', 'us', 6900)
+) as v(service_slug, market_slug, price)
+join public.services s on s.slug = v.service_slug
+join public.markets m on m.slug = v.market_slug
+on conflict do nothing;
+
+-- TODO(georges): Eze-Tech commission per job (percent of the flat price). 20 is a placeholder.
+insert into public.platform_settings (key, value) values
+  ('commission_percent', '20'),
+  ('payment_methods', '["card"]')
+on conflict (key) do nothing;

@@ -25,7 +25,8 @@ export class TechniciansController {
   @Roles('technician')
   async currentOffer(@CurrentUser() user: AuthUser) {
     const [o] = await this.sql`
-      select o.id, o.job_id, o.expires_at, o.eta_minutes, o.distance_m, j.title, j.description, j.address_text
+      select o.id, o.job_id, o.expires_at, o.eta_minutes, o.distance_m, j.title, j.description, j.address_text,
+             j.delivery_mode, j.price_cents, j.currency
       from public.job_offers o join public.jobs j on j.id = o.job_id
       where o.technician_id = ${user.id}::uuid and o.status = 'ringing' and o.expires_at > now()`;
     return o ?? null;

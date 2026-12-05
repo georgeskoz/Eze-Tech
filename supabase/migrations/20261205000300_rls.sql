@@ -42,6 +42,22 @@ grant update (full_name, phone, avatar_url, locale) on public.profiles to authen
 -- catalog: readable by everyone signed in
 create policy categories_read on public.service_categories for select to anon, authenticated using (is_active or public.is_admin());
 create policy skills_read on public.skills for select to anon, authenticated using (is_active or public.is_admin());
+-- The admin sets categories, services and flat prices from the admin portal.
+alter table public.services enable row level security;
+alter table public.markets enable row level security;
+alter table public.service_prices enable row level security;
+create policy markets_read on public.markets for select to anon, authenticated using (is_active or public.is_admin());
+create policy markets_admin_write on public.markets for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy prices_read on public.service_prices for select to anon, authenticated using (true);
+create policy prices_admin_write on public.service_prices for all to authenticated using (public.is_admin()) with check (public.is_admin());
+alter table public.platform_settings enable row level security;
+create policy services_read on public.services for select to anon, authenticated using (is_active or public.is_admin());
+create policy services_admin_write on public.services for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy categories_admin_write on public.service_categories for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy skills_admin_write on public.skills for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy settings_read on public.platform_settings for select to authenticated using (true);
+create policy settings_admin_write on public.platform_settings for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
 create policy transitions_read on public.job_transitions for select to authenticated using (true);
 
 -- technicians: a tech sees their own row; customers see techs through the public_technician_cards view
@@ -50,7 +66,7 @@ create policy technicians_self_read on public.technicians for select to authenti
 create policy technicians_self_update on public.technicians for update to authenticated
   using (id = auth.uid()) with check (id = auth.uid());
 revoke update on public.technicians from authenticated;
-grant update (bio, hourly_rate_cents, callout_fee_cents, service_radius_km, ring_permission_granted) on public.technicians to authenticated;
+grant update (bio, service_radius_km, offers_onsite, offers_remote, ring_permission_granted) on public.technicians to authenticated;
 
 create policy technician_skills_read on public.technician_skills for select to authenticated using (true);
 create policy technician_skills_self_write on public.technician_skills for all to authenticated
@@ -58,7 +74,7 @@ create policy technician_skills_self_write on public.technician_skills for all t
 
 -- Safe public card: no exact location, no counters, no verification internals.
 create view public.public_technician_cards with (security_barrier = true) as
-  select t.id, p.full_name, p.avatar_url, t.bio, t.hourly_rate_cents, t.callout_fee_cents,
+  select t.id, p.full_name, p.avatar_url, t.bio, t.offers_onsite, t.offers_remote,
          t.rating_avg, t.rating_count, t.jobs_completed,
          (t.identity_status = 'passed' and t.background_check_status = 'passed') as is_verified
   from public.technicians t join public.profiles p on p.id = t.id
@@ -76,8 +92,7 @@ create policy jobs_read on public.jobs for select to authenticated using (
   or public.is_ringing_for_job(id)
   or public.is_admin()
 );
-create policy jobs_customer_insert on public.jobs for insert to authenticated
-  with check (customer_id = auth.uid() and status = 'draft' and assigned_technician_id is null);
+-- Customers create jobs through the API, which copies the admin's price; no direct inserts from the apps.
 
 create policy job_history_read on public.job_status_history for select to authenticated using (
   public.is_job_party(job_id)

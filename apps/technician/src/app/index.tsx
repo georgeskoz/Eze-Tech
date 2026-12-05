@@ -1,5 +1,5 @@
 import type { CurrentOffer } from '@eze/client';
-import { BRAND } from '@eze/client';
+import { BRAND, formatPrice } from '@eze/client';
 import * as Location from 'expo-location';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -100,7 +100,11 @@ export default function Home() {
           <Text style={{ fontSize: 20, fontWeight: '700' }}>{offer.title}</Text>
           {offer.description ? <Body>{offer.description}</Body> : null}
           <Body>
-            {offer.eta_minutes ?? '?'} min away{offer.distance_m != null ? ` · ${(offer.distance_m / 1000).toFixed(1)} km` : ''}
+            {offer.delivery_mode === 'remote'
+              ? 'Remote support'
+              : `${offer.eta_minutes ?? '?'} min away${offer.distance_m != null ? ` · ${(offer.distance_m / 1000).toFixed(1)} km` : ''}`}
+            {' · '}
+            {formatPrice(offer.price_cents, offer.currency)} job, paid in the app
           </Body>
           <Button label="Accept" onPress={() => respond(true)} busy={busy} variant="secondary" />
           <Button label="Decline" onPress={() => respond(false)} busy={busy} variant="danger" />

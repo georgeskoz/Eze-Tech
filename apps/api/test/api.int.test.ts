@@ -42,7 +42,8 @@ describe.skipIf(!url)('API', () => {
       (${ids.admin}, '{"full_name":"Admin"}')`;
     await sql`update profiles set role = 'admin' where id = ${ids.admin}`;
     await sql`insert into technician_skills (technician_id, skill_id, proficiency)
-              select ${ids.tech}::uuid, id, 3 from skills where slug = 'wifi-setup'`;
+              select ${ids.tech}::uuid, id, 3 from skills where slug in ('wifi', 'routers', 'windows')`;
+    await sql`update technicians set offers_remote = true where id = ${ids.tech}`;
 
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = mod.createNestApplication();
@@ -53,8 +54,20 @@ describe.skipIf(!url)('API', () => {
     await sql?.end();
   });
 
-  it('health is public, everything else needs a valid token', async () => {
+  const service = async (slug: string) => (await sql<{ id: string }[]>`select id from services where slug = ${slug}`)[0]!.id;
+
+  it('health and the price list are public, everything else needs a valid token', async () => {
     await request(app.getHttpServer()).get('/health').expect(200);
+    const windowsIn = async (q: string) => {
+      const r = await request(app.getHttpServer()).get(`/catalog?${q}`).expect(200);
+      const svc = r.body.categories.flatMap((c: { services: { slug: string }[] }) => c.services).find((x: { slug: string }) => x.slug === 'windows-install');
+      return { market: r.body.market?.name ?? null, svc };
+    };
+    expect(await windowsIn('lat=45.4215&lng=-75.6972&country=CA')).toMatchObject({ market: 'Ottawa', svc: { priceCents: 9900, currency: 'cad', deliveryModes: ['onsite', 'remote'] } });
+    expect(await windowsIn('lat=45.48&lng=-75.72&country=CA')).toMatchObject({ market: 'Gatineau', svc: { priceCents: 9900 } });
+    expect(await windowsIn('lat=34.05&lng=-118.25&country=US')).toMatchObject({ market: 'Los Angeles', svc: { priceCents: 12900, currency: 'usd' } });
+    expect(await windowsIn('lat=48.85&lng=2.35&country=FR')).toEqual({ market: null, svc: undefined });
+    await request(app.getHttpServer()).get('/catalog').expect(400);
     await request(app.getHttpServer()).post('/jobs').send({}).expect(401);
     await request(app.getHttpServer()).post('/jobs').set({ Authorization: 'Bearer nonsense' }).send({}).expect(401);
   });
@@ -70,16 +83,21 @@ describe.skipIf(!url)('API', () => {
     await request(s).post('/technicians/me/online').set(await auth('tech')).send({ online: true }).expect(201);
     await request(s).post('/technicians/me/location').set(await auth('tech')).send({ lat: 45.503, lng: -73.567 }).expect(201);
 
-    const [skill] = await sql<{ id: string }[]>`select id from skills where slug = 'wifi-setup'`;
+    const wifi = await service('wifi-setup');
     // technicians can't create jobs
-    await request(s).post('/jobs').set(await auth('tech')).send({ title: 'x', lat: 0, lng: 0 }).expect(403);
+    await request(s).post('/jobs').set(await auth('tech')).send({ serviceId: wifi, lat: 0, lng: 0 }).expect(403);
     await request(s).post('/jobs').set(await auth('customer')).send({ title: 'no' }).expect(400);
+    // on-site needs an address; Wi-Fi setup isn't offered remotely; the app can't set its own price
+    await request(s).post('/jobs').set(await auth('customer')).send({ serviceId: wifi }).expect(400);
+    await request(s).post('/jobs').set(await auth('customer')).send({ serviceId: wifi, deliveryMode: 'remote', lat: 45.5, lng: -73.56 }).expect(400);
+    // nowhere Eze-Tech operates yet
+    await request(s).post('/jobs').set(await auth('customer')).send({ serviceId: wifi, lat: 48.85, lng: 2.35, countryCode: 'FR' }).expect(400);
 
     const created = await request(s).post('/jobs').set(await auth('customer'))
-      .send({ title: 'Wi-Fi drops every hour', requiredSkillIds: [skill!.id], lat: 45.5019, lng: -73.5674, matchMode: 'customer_pick' })
+      .send({ serviceId: wifi, description: 'Wi-Fi drops every hour', lat: 45.5019, lng: -73.5674, matchMode: 'customer_pick', priceCents: 1 })
       .expect(201);
     const jobId: string = created.body.id;
-    expect(created.body.status).toBe('draft');
+    expect(created.body).toMatchObject({ status: 'draft', price_cents: 9900, delivery_mode: 'onsite', title: 'Wi-Fi setup or dead-zone fix' });
 
     // another customer can't see it
     await request(s).get(`/jobs/${jobId}`).set(await auth('other')).expect(404);
@@ -89,7 +107,7 @@ describe.skipIf(!url)('API', () => {
 
     const cands = await request(s).get(`/jobs/${jobId}/candidates`).set(await auth('customer')).expect(200);
     expect(cands.body).toHaveLength(1);
-    expect(cands.body[0]).toMatchObject({ technicianId: ids.tech, name: 'Alex Tech' });
+    expect(cands.body[0]).toMatchObject({ technicianId: ids.tech, name: 'Alex Tech', priceCents: 9900 });
     expect(cands.body[0].etaMinutes).toBeGreaterThan(0);
 
     const picked = await request(s).post(`/jobs/${jobId}/pick`).set(await auth('customer')).send({ technicianId: ids.tech }).expect(201);
@@ -114,12 +132,33 @@ describe.skipIf(!url)('API', () => {
   it('auto-match rings the best tech immediately', async () => {
     const s = app.getHttpServer();
     const created = await request(s).post('/jobs').set(await auth('other'))
-      .send({ title: 'Router setup', lat: 45.5019, lng: -73.5674, matchMode: 'auto' }).expect(201);
+      .send({ serviceId: await service('router-config'), lat: 45.5019, lng: -73.5674, matchMode: 'auto' }).expect(201);
     const r = await request(s).post(`/jobs/${created.body.id}/submit`).set(await auth('other')).expect(201);
     expect(r.body).toMatchObject({ dispatch: 'rang', job: { status: 'offered' } });
     const cancelled = await request(s).post(`/jobs/${created.body.id}/cancel`).set(await auth('other')).send({ reason: 'fixed it' }).expect(201);
     expect(cancelled.body.status).toBe('cancelled');
     const current = await request(s).get('/technicians/me/offers/current').set(await auth('tech')).expect(200);
     expect(current.body).toEqual({});
+  });
+
+  it('a traveller in LA gets LA prices; on-site needs a local tech, remote reaches a tech anywhere', async () => {
+    const s = app.getHttpServer();
+    const la = { lat: 34.05, lng: -118.25, countryCode: 'US' };
+    // On site in LA: our only tech is in Montreal, so nobody local is available.
+    const onsite = await request(s).post('/jobs').set(await auth('other'))
+      .send({ serviceId: await service('windows-install'), deliveryMode: 'onsite', matchMode: 'customer_pick', ...la }).expect(201);
+    expect(onsite.body).toMatchObject({ price_cents: 12900, currency: 'usd' });
+    await request(s).post(`/jobs/${onsite.body.id}/submit`).set(await auth('other')).expect(201);
+    expect((await request(s).get(`/jobs/${onsite.body.id}/candidates`).set(await auth('other')).expect(200)).body).toEqual([]);
+    await request(s).post(`/jobs/${onsite.body.id}/cancel`).set(await auth('other')).send({}).expect(201);
+
+    // Remote from LA: the tech (now "in Vancouver") offers remote help, so they can take it.
+    await request(s).post('/technicians/me/location').set(await auth('tech')).send({ lat: 49.28, lng: -123.12 }).expect(201);
+    const created = await request(s).post('/jobs').set(await auth('other'))
+      .send({ serviceId: await service('windows-install'), deliveryMode: 'remote', matchMode: 'customer_pick', ...la }).expect(201);
+    expect(created.body).toMatchObject({ delivery_mode: 'remote', price_cents: 12900, currency: 'usd' });
+    await request(s).post(`/jobs/${created.body.id}/submit`).set(await auth('other')).expect(201);
+    const cands = await request(s).get(`/jobs/${created.body.id}/candidates`).set(await auth('other')).expect(200);
+    expect(cands.body).toEqual([expect.objectContaining({ technicianId: ids.tech, etaMinutes: 0, distanceKm: null, priceCents: 12900 })]);
   });
 });

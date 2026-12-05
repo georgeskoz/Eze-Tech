@@ -1,6 +1,10 @@
 import type { ScoredCandidate, TechCandidate } from './types.js';
 
-/** Weights agreed in the redesign: 35% skill, 25% ETA, 20% Bayesian rating, 10% reliability, 10% price. */
+/**
+ * Weights agreed in the redesign: 35% skill, 25% ETA, 20% Bayesian rating, 10% reliability, 10% price.
+ * Prices are now a flat amount per service set by the admin (Georges, Dec 2026), so every technician quotes the same
+ * price and the price part is equal for all. It stays in the formula in case per-tech pricing ever returns.
+ */
 export const MATCH_WEIGHTS = {
   skill: 0.35,
   eta: 0.25,
@@ -59,19 +63,15 @@ export function reliabilityScore(acceptance: number | null, completion: number |
   return clamp01(0.4 * a + 0.6 * c);
 }
 
-/** Cheapest in the candidate set scores 1, most expensive scores 0. */
-export function priceScore(rate: number, minRate: number, maxRate: number): number {
-  if (maxRate <= minRate) return 1;
-  return clamp01(1 - (rate - minRate) / (maxRate - minRate));
+/** Flat pricing: every technician charges the service's fixed price, so price never separates them. */
+export function priceScore(): number {
+  return 1;
 }
 
 export function scoreCandidates(candidates: TechCandidate[], opts: MatchOptions = {}): ScoredCandidate[] {
   const o = { ...DEFAULTS, ...opts };
   const eligible = candidates.filter((c) => c.skillFit >= o.minSkillFit);
   if (eligible.length === 0) return [];
-  const rates = eligible.map((c) => c.hourlyRateCents);
-  const minRate = Math.min(...rates);
-  const maxRate = Math.max(...rates);
 
   return eligible
     .map((c) => {
@@ -79,7 +79,7 @@ export function scoreCandidates(candidates: TechCandidate[], opts: MatchOptions 
       const eta = etaScore(c.etaMinutes, o.etaBestMinutes, o.etaWorstMinutes);
       const rating = bayesianRating(c.ratingAvg, c.ratingCount, o.priorRating, o.priorWeight);
       const reliability = reliabilityScore(c.acceptanceRate, c.completionRate, o.priorReliability);
-      const price = priceScore(c.hourlyRateCents, minRate, maxRate);
+      const price = priceScore();
       const idle = c.minutesSinceLastOffer ?? o.fairnessFullAfterMinutes;
       const fairnessBoost = o.fairnessMaxBoost * clamp01(idle / o.fairnessFullAfterMinutes);
       const score =

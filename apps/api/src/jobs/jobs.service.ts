@@ -10,27 +10,55 @@ export interface JobRow {
   assigned_technician_id: string | null;
   status: JobStatus;
   match_mode: 'auto' | 'customer_pick';
+  delivery_mode: 'onsite' | 'remote';
+  service_id: string | null;
+  price_cents: number | null;
+  currency: string;
+  payment_status: string;
   title: string;
   description: string | null;
   category_id: string | null;
   required_skill_ids: string[];
   address_text: string | null;
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
   offer_attempts: number;
   created_at: Date;
   updated_at: Date;
 }
 
 export interface CreateJobInput {
-  title: string;
+  serviceId: string;
+  deliveryMode: 'onsite' | 'remote';
+  title?: string;
   description?: string;
-  categoryId?: string;
-  requiredSkillIds: string[];
+  /** Where the customer is right now: decides the market (local techs, local price, local currency). */
   lat: number;
   lng: number;
+  /** ISO country code from the phone's reverse geocoding, used when the city has no market of its own. */
+  countryCode?: string;
   addressText?: string;
   matchMode: 'auto' | 'customer_pick';
+}
+
+interface ServiceRow {
+  id: string;
+  category_id: string;
+  name: string;
+  price_cents: number | null;
+  currency: string | null;
+  delivery_modes: string[];
+  required_skill_ids: string[];
+}
+
+export interface MarketRow {
+  id: string;
+  slug: string;
+  name: string;
+  kind: 'city' | 'country';
+  country_code: string;
+  region: string | null;
+  currency: string;
 }
 
 @Injectable()
@@ -42,7 +70,8 @@ export class JobsService {
 
   private async load(id: string): Promise<JobRow> {
     const [job] = await this.sql<JobRow[]>`
-      select id, customer_id, assigned_technician_id, status, match_mode, title, description, category_id,
+      select id, customer_id, assigned_technician_id, status, match_mode, delivery_mode, service_id, price_cents, currency,
+             payment_status, title, description, category_id,
              required_skill_ids, address_text, extensions.st_y(location::extensions.geometry) as lat,
              extensions.st_x(location::extensions.geometry) as lng, offer_attempts, created_at, updated_at
       from public.jobs where id = ${id}::uuid`;
@@ -62,13 +91,55 @@ export class JobsService {
     return job;
   }
 
+  async resolveMarket(lat: number, lng: number, countryCode?: string): Promise<MarketRow | null> {
+    const [m] = await this.sql<MarketRow[]>`
+      select id, slug, name, kind, country_code, region, currency
+      from public.resolve_market(${lat}, ${lng}, ${countryCode ?? null}) where id is not null`;
+    return m ?? null;
+  }
+
+  /**
+   * The price list where the customer is right now: categories with the services that have a price in this market
+   * (city price, else country price), in local currency. Empty when Eze-Tech doesn't operate there yet.
+   */
+  async catalog(lat: number, lng: number, countryCode?: string) {
+    const market = await this.resolveMarket(lat, lng, countryCode);
+    if (!market) return { market: null, categories: [] };
+    const categories = await this.sql`
+      select c.id, c.slug, c.name, c.icon,
+             json_agg(json_build_object('id', s.id, 'slug', s.slug, 'name', s.name, 'description', s.description,
+                       'priceCents', p.price_cents, 'currency', p.currency, 'deliveryModes', s.delivery_modes,
+                       'estimatedMinutes', s.estimated_minutes) order by s.sort_order, s.name) as services
+      from public.service_categories c
+      join public.services s on s.category_id = c.id and s.is_active
+      cross join lateral public.service_price(s.id, ${market.id}::uuid) p
+      where c.is_active
+      group by c.id
+      order by c.sort_order, c.name`;
+    return { market, categories };
+  }
+
+  /** The price always comes from the admin's price list for the customer's current market, never from the app. */
   async create(user: AuthUser, input: CreateJobInput) {
+    const market = await this.resolveMarket(input.lat, input.lng, input.countryCode);
+    if (!market) throw new BadRequestException("Eze Tech isn't available in this area yet");
+    const [service] = await this.sql<ServiceRow[]>`
+      select s.id, s.category_id, s.name, p.price_cents, p.currency, s.delivery_modes, s.required_skill_ids
+      from public.services s left join lateral public.service_price(s.id, ${market.id}::uuid) p on true
+      where s.id = ${input.serviceId}::uuid and s.is_active`;
+    if (!service) throw new BadRequestException('That service is not available');
+    if (service.price_cents == null) throw new BadRequestException(`That service isn't offered in ${market.name} yet`);
+    if (!service.delivery_modes.includes(input.deliveryMode)) {
+      throw new BadRequestException(`This service is not offered ${input.deliveryMode === 'remote' ? 'remotely' : 'on site'}`);
+    }
     const [row] = await this.sql<{ id: string }[]>`
-      insert into public.jobs (customer_id, title, description, category_id, required_skill_ids, location, address_text, match_mode)
-      values (${user.id}::uuid, ${input.title}, ${input.description ?? null}, ${input.categoryId ?? null}::uuid,
-              ${input.requiredSkillIds}::uuid[],
+      insert into public.jobs (customer_id, service_id, category_id, market_id, title, description, required_skill_ids,
+                               delivery_mode, price_cents, currency, location, address_text, match_mode)
+      values (${user.id}::uuid, ${service.id}::uuid, ${service.category_id}::uuid, ${market.id}::uuid, ${input.title ?? service.name},
+              ${input.description ?? null}, ${service.required_skill_ids}::uuid[], ${input.deliveryMode}::public.delivery_mode,
+              ${service.price_cents}, ${service.currency!},
               extensions.st_setsrid(extensions.st_makepoint(${input.lng}, ${input.lat}), 4326)::extensions.geography,
-              ${input.addressText ?? null}, ${input.matchMode}::public.match_mode)
+              ${input.deliveryMode === 'onsite' ? (input.addressText ?? null) : null}, ${input.matchMode}::public.match_mode)
       returning id`;
     return this.load(row!.id);
   }
@@ -93,10 +164,10 @@ export class JobsService {
       technicianId: c.technicianId,
       name: c.fullName,
       etaMinutes: c.etaMinutes,
-      distanceKm: Math.round(c.distanceMeters / 100) / 10,
+      distanceKm: c.distanceMeters == null ? null : Math.round(c.distanceMeters / 100) / 10,
       ratingAvg: c.ratingAvg,
       ratingCount: c.ratingCount,
-      hourlyRateCents: c.hourlyRateCents,
+      priceCents: job.price_cents,
       matchScore: Math.round(c.score * 100),
     }));
   }

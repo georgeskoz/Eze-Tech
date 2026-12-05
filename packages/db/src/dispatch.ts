@@ -20,19 +20,19 @@ export const dispatchConfigFromEnv = (env = process.env): DispatchConfig => ({
 
 export interface RankedCandidate extends ScoredCandidate {
   fullName: string | null;
-  distanceMeters: number;
+  /** null for remote support */
+  distanceMeters: number | null;
 }
 
 interface CandidateRow {
   technician_id: string;
   full_name: string | null;
-  distance_m: number;
+  distance_m: number | null;
   skill_fit: number;
   rating_avg: string | null;
   rating_count: number;
   acceptance_rate: number | null;
   completion_rate: number | null;
-  hourly_rate_cents: number;
   minutes_since_last_offer: number | null;
 }
 
@@ -45,15 +45,14 @@ export async function rankCandidates(sql: Sql, jobId: string, cfg: DispatchConfi
     rows.map((r) => ({
       technicianId: r.technician_id,
       skillFit: Number(r.skill_fit),
-      etaMinutes: estimateEtaMinutes(Number(r.distance_m)),
+      etaMinutes: r.distance_m == null ? 0 : estimateEtaMinutes(Number(r.distance_m)),
       ratingAvg: r.rating_avg == null ? null : Number(r.rating_avg),
       ratingCount: r.rating_count,
       acceptanceRate: r.acceptance_rate,
       completionRate: r.completion_rate,
-      hourlyRateCents: r.hourly_rate_cents,
       minutesSinceLastOffer: r.minutes_since_last_offer,
     })),
-  ).map((c) => ({ ...c, fullName: byId.get(c.technicianId)!.full_name, distanceMeters: Math.round(Number(byId.get(c.technicianId)!.distance_m)) }));
+  ).map((c) => ({ ...c, fullName: byId.get(c.technicianId)!.full_name, distanceMeters: byId.get(c.technicianId)!.distance_m == null ? null : Math.round(Number(byId.get(c.technicianId)!.distance_m)) }));
 }
 
 export interface OfferRow {

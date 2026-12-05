@@ -11,7 +11,6 @@ const base: TechCandidate = {
   ratingCount: 10,
   acceptanceRate: 0.8,
   completionRate: 0.8,
-  hourlyRateCents: 6000,
   minutesSinceLastOffer: 0,
 };
 

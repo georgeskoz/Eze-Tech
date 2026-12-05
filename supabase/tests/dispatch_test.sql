@@ -28,12 +28,12 @@ update public.technicians set status = 'approved', is_online = true, last_locati
 
 insert into public.technician_skills (technician_id, skill_id, proficiency)
 select t, s.id, 3 from unnest(array['00000000-0000-0000-0000-00000000a001','00000000-0000-0000-0000-00000000a002','00000000-0000-0000-0000-00000000a004']::uuid[]) t
-cross join public.skills s where s.slug in ('wifi-setup', 'router-config');
+cross join public.skills s where s.slug in ('wifi', 'routers');
 
 -- Job
 insert into public.jobs (id, customer_id, title, required_skill_ids, location, status)
 select '00000000-0000-0000-0000-000000000b01'::uuid, '00000000-0000-0000-0000-00000000c001', 'Wi-Fi keeps dropping',
-       array(select id from public.skills where slug in ('wifi-setup', 'router-config')),
+       array(select id from public.skills where slug in ('wifi', 'routers')),
        'SRID=4326;POINT(-73.5674 45.5019)'::geography, 'draft';
 
 do $$
@@ -120,6 +120,41 @@ begin
   assert (select jobs_completed from public.technicians where id = v_cy) = 1, 'completed counter';
   insert into public.reviews (job_id, customer_id, technician_id, rating) values (v_job, '00000000-0000-0000-0000-00000000c001', v_cy, 5);
   assert (select rating_avg from public.technicians where id = v_cy) = 5.00, 'rating updated';
+
+  -- Remote support: only techs who offer remote work, from anywhere (Di is ~120 km away), no location needed.
+  update public.technicians set offers_remote = true where id = '00000000-0000-0000-0000-00000000a004';
+  insert into public.jobs (id, customer_id, title, delivery_mode, service_id, price_cents, status)
+  select '00000000-0000-0000-0000-000000000b03', '00000000-0000-0000-0000-00000000c001', 'Install Windows remotely', 'remote',
+         s.id, 9900, 'searching'
+  from public.services s where s.slug = 'windows-install';
+  select array_agg(technician_id) into v_ids from public.find_candidate_technicians('00000000-0000-0000-0000-000000000b03');
+  assert v_ids = array['00000000-0000-0000-0000-00000000a004'::uuid], format('remote candidates %s', v_ids);
+  assert (select price_cents from public.jobs where id = '00000000-0000-0000-0000-000000000b03') = 9900, 'flat $99 price copied';
+
+  -- On-site jobs must have an address; payments are card only.
+  begin
+    insert into public.jobs (customer_id, title, delivery_mode) values ('00000000-0000-0000-0000-00000000c001', 'No address', 'onsite');
+    assert false, 'onsite job without location should fail';
+  exception when check_violation then null;
+  end;
+  begin
+    insert into public.payments (job_id, amount_cents, method) values (v_job, 9900, 'cash');
+    assert false, 'cash payment should fail';
+  exception when check_violation then null;
+  end;
+
+  -- Markets: the city you're standing in, else your country; prices are local and in local currency.
+  assert (public.resolve_market(45.4215, -75.6972, 'CA')).slug = 'ottawa', 'downtown Ottawa';
+  assert (public.resolve_market(45.4865, -75.7200, 'CA')).slug = 'gatineau', 'Gatineau (closer to Gatineau centre)';
+  assert (public.resolve_market(34.05, -118.25, 'US')).slug = 'los-angeles', 'LA';
+  assert (public.resolve_market(46.81, -71.21, 'CA')).slug = 'ca', 'Quebec City falls back to Canada';
+  assert (public.resolve_market(48.85, 2.35, 'FR')) is null, 'no market in France yet';
+  assert (select price_cents from public.service_price((select id from public.services where slug = 'windows-install'),
+          (public.resolve_market(45.4215, -75.6972, 'CA')).id)) = 9900, 'Ottawa uses the Canada price';
+  assert (select currency from public.service_price((select id from public.services where slug = 'windows-install'),
+          (public.resolve_market(34.05, -118.25, 'US')).id)) = 'usd', 'LA in USD';
+  assert (select price_cents from public.service_price((select id from public.services where slug = 'windows-install'),
+          (public.resolve_market(34.05, -118.25, 'US')).id)) = 12900, 'LA city price overrides US price';
 end $$;
 
 -- RLS: a customer sees their own jobs only, and cannot promote themselves
@@ -131,7 +166,18 @@ do $$ begin
 end $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000c001', false);
 do $$ begin
-  assert (select count(*) from public.jobs) = 2, 'customer sees own jobs';
+  assert (select count(*) from public.jobs) = 3, 'customer sees own jobs';
+  assert (select count(*) from public.service_prices) >= 30, 'customers can read the price list';
+  begin
+    update public.service_prices set price_cents = 1;
+    assert not found, 'customers cannot change prices';
+  end;
+  begin
+    insert into public.jobs (customer_id, title, location, price_cents)
+    values (auth.uid(), 'Free job please', 'SRID=4326;POINT(-73.5 45.5)'::geography, 0);
+    assert false, 'customers cannot insert jobs directly (price comes from the API)';
+  exception when insufficient_privilege then null;
+  end;
   begin
     update public.profiles set role = 'admin' where id = auth.uid();
     assert false, 'role escalation must fail';

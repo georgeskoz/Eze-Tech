@@ -4,7 +4,7 @@ import { createSql, dispatchConfigFromEnv, type Sql } from '@eze/db';
 import { AuthGuard, Public } from './auth/auth.guard.js';
 import { supabaseVerifier } from './auth/verifier.js';
 import { AUTH_VERIFIER, DISPATCH_CONFIG, SQL } from './common/tokens.js';
-import { JobsController } from './jobs/jobs.controller.js';
+import { CatalogController, JobsController } from './jobs/jobs.controller.js';
 import { JobsService } from './jobs/jobs.service.js';
 import { OffersController } from './offers/offers.controller.js';
 import { TechniciansController } from './technicians/technicians.controller.js';
@@ -21,7 +21,7 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, JobsController, OffersController, TechniciansController],
+  controllers: [HealthController, CatalogController, JobsController, OffersController, TechniciansController],
   providers: [
     { provide: SQL, useFactory: () => createSql() },
     { provide: DISPATCH_CONFIG, useFactory: () => dispatchConfigFromEnv() },

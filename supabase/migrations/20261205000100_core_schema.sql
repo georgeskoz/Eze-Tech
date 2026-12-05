@@ -16,6 +16,9 @@ create type public.job_status as enum (
 create type public.match_mode as enum ('customer_pick', 'auto');
 create type public.offer_status as enum ('ringing', 'accepted', 'declined', 'expired', 'withdrawn');
 create type public.device_platform as enum ('ios', 'android', 'web');
+-- Where the work happens: at the customer's address, or remotely (screen sharing / remote desktop).
+create type public.delivery_mode as enum ('onsite', 'remote');
+create type public.payment_status as enum ('unpaid', 'authorized', 'captured', 'refunded', 'failed');
 
 -- ---------- helpers ----------
 create or replace function public.set_updated_at() returns trigger
@@ -87,13 +90,105 @@ create table public.skills (
 );
 create index skills_category_idx on public.skills (category_id);
 
+-- A bookable issue, e.g. "Windows 10 install with updates". Its flat price depends on the market (see service_prices).
+create table public.services (
+  id uuid primary key default gen_random_uuid(),
+  category_id uuid not null references public.service_categories (id) on delete restrict,
+  slug text not null unique,
+  name text not null,
+  description text,
+  delivery_modes public.delivery_mode[] not null default '{onsite}' check (cardinality(delivery_modes) > 0),
+  required_skill_ids uuid[] not null default '{}',
+  estimated_minutes int,
+  sort_order int not null default 0,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index services_category_idx on public.services (category_id, sort_order);
+
+-- Markets: a city (Ottawa, Gatineau, Los Angeles...) or a whole country as the fallback. A customer is served by the
+-- market they are standing in right now, so someone from Ottawa visiting LA gets LA technicians at LA prices.
+create table public.markets (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique,
+  name text not null,
+  kind text not null check (kind in ('city', 'country')),
+  country_code char(2) not null,
+  region text,
+  currency text not null,
+  timezone text,
+  center extensions.geography(point, 4326),
+  radius_km numeric(6, 1),
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  constraint markets_city_has_area check (kind = 'country' or (center is not null and radius_km > 0))
+);
+create unique index markets_one_country_row on public.markets (country_code) where kind = 'country';
+create index markets_center_gix on public.markets using gist (center);
+
+-- Flat price of a service in a market, in that market's currency: the same however long the job takes.
+-- City price wins; otherwise the country price; with neither, the service isn't offered there.
+create table public.service_prices (
+  service_id uuid not null references public.services (id) on delete cascade,
+  market_id uuid not null references public.markets (id) on delete cascade,
+  price_cents int not null check (price_cents >= 0),
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  primary key (service_id, market_id)
+);
+
+-- Which market is this point in? Nearest active city whose area covers it, else the country (from the device's
+-- reverse-geocoded country code).
+create or replace function public.resolve_market(p_lat double precision, p_lng double precision, p_country_code text default null)
+returns public.markets
+language sql stable set search_path = public, extensions as $$
+  select * from public.markets where id = (
+    select id from (
+      select m.id, 0 as pri, st_distance(m.center, st_setsrid(st_makepoint(p_lng, p_lat), 4326)::geography) as d
+      from public.markets m
+      where m.kind = 'city' and m.is_active and p_lat is not null
+        and st_dwithin(m.center, st_setsrid(st_makepoint(p_lng, p_lat), 4326)::geography, m.radius_km * 1000)
+      union all
+      select m.id, 1 as pri, 0 as d
+      from public.markets m
+      where m.kind = 'country' and m.is_active and m.country_code = upper(p_country_code)
+    ) x
+    order by pri, d
+    limit 1
+  );
+$$;
+
+-- Price of a service at a market (city price, else that country's price).
+create or replace function public.service_price(p_service_id uuid, p_market_id uuid)
+returns table (price_cents int, currency text, priced_market_id uuid)
+language sql stable set search_path = public as $$
+  select sp.price_cents, m.currency, sp.market_id
+  from public.markets target
+  join public.service_prices sp on sp.service_id = p_service_id
+  join public.markets m on m.id = sp.market_id
+  where target.id = p_market_id
+    and (sp.market_id = target.id or (m.kind = 'country' and m.country_code = target.country_code))
+  order by (sp.market_id = target.id) desc
+  limit 1;
+$$;
+
+-- Platform-wide settings the admin controls (commission, etc.).
+create table public.platform_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now(),
+  updated_by uuid
+);
+
 -- ---------- technicians ----------
 create table public.technicians (
   id uuid primary key references public.profiles (id) on delete cascade,
   status public.technician_status not null default 'pending_review',
   bio text,
-  hourly_rate_cents int not null default 6000 check (hourly_rate_cents between 1000 and 100000),
-  callout_fee_cents int not null default 0 check (callout_fee_cents >= 0),
+  -- Prices are fixed per service by the admin, so technicians don't set their own rates.
+  offers_onsite boolean not null default true,
+  offers_remote boolean not null default false,
   service_radius_km numeric(5, 1) not null default 25 check (service_radius_km > 0 and service_radius_km <= 200),
   is_online boolean not null default false,
   last_location extensions.geography(point, 4326),
@@ -117,6 +212,8 @@ create table public.technicians (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+create trigger services_updated_at before update on public.services
+  for each row execute function public.set_updated_at();
 create trigger technicians_updated_at before update on public.technicians
   for each row execute function public.set_updated_at();
 create index technicians_location_gix on public.technicians using gist (last_location);
@@ -151,6 +248,15 @@ create table public.jobs (
   id uuid primary key default gen_random_uuid(),
   customer_id uuid not null references public.profiles (id),
   category_id uuid references public.service_categories (id),
+  service_id uuid references public.services (id),
+  -- Market where the customer was when they asked for help; decides price, currency and which techs are local.
+  market_id uuid references public.markets (id),
+  delivery_mode public.delivery_mode not null default 'onsite',
+  -- Flat price for this market copied when the job is created; later price changes don't affect it.
+  price_cents int check (price_cents >= 0),
+  currency text not null default 'cad',
+  -- Card only, through the app (Stripe). Technicians never collect cash.
+  payment_status public.payment_status not null default 'unpaid',
   title text not null check (char_length(title) between 3 and 140),
   description text,
   ai_summary text,
@@ -159,9 +265,8 @@ create table public.jobs (
   status public.job_status not null default 'draft',
   match_mode public.match_mode not null default 'auto',
   address_text text,
-  location extensions.geography(point, 4326) not null,
+  location extensions.geography(point, 4326),
   assigned_technician_id uuid references public.technicians (id),
-  agreed_hourly_rate_cents int,
   offer_attempts int not null default 0,
   scheduled_for timestamptz,
   cancel_reason text,
@@ -171,7 +276,8 @@ create table public.jobs (
   updated_at timestamptz not null default now(),
   accepted_at timestamptz,
   completed_at timestamptz,
-  cancelled_at timestamptz
+  cancelled_at timestamptz,
+  constraint jobs_onsite_needs_location check (delivery_mode = 'remote' or location is not null)
 );
 create trigger jobs_updated_at before update on public.jobs
   for each row execute function public.set_updated_at();
@@ -233,6 +339,8 @@ create table public.payments (
   amount_cents int not null check (amount_cents >= 0),
   platform_fee_cents int not null default 0,
   currency text not null default 'cad',
+  -- In-app card payments only. There is deliberately no cash option.
+  method text not null default 'card' check (method = 'card'),
   status text not null default 'requires_payment',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

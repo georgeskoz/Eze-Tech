@@ -21,12 +21,15 @@ export const OFFER_STATUSES = ['ringing', 'accepted', 'declined', 'expired', 'wi
 export type OfferStatus = (typeof OFFER_STATUSES)[number];
 
 export type MatchMode = 'customer_pick' | 'auto';
+export type DeliveryMode = 'onsite' | 'remote';
+/** Payments are by card in the app only. Technicians never collect cash. */
+export const PAYMENT_METHODS = ['card'] as const;
 
 export interface TechCandidate {
   technicianId: string;
   /** 0..1 share of the job's required skills the tech has (weighted by proficiency). */
   skillFit: number;
-  /** Estimated minutes to arrive. */
+  /** Estimated minutes to arrive (0 for remote support). */
   etaMinutes: number;
   ratingAvg: number | null;
   ratingCount: number;
@@ -34,8 +37,6 @@ export interface TechCandidate {
   acceptanceRate: number | null;
   /** 0..1 completed / accepted over recent jobs. */
   completionRate: number | null;
-  /** Tech's hourly rate in cents. */
-  hourlyRateCents: number;
   /** Minutes since the tech last received an offer; used for the fairness boost. */
   minutesSinceLastOffer: number | null;
 }

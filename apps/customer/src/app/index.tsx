@@ -1,32 +1,55 @@
-import * as Location from 'expo-location';
+import type { Catalog, Category, Service } from '@eze/client';
+import { BRAND, formatPrice } from '@eze/client';
+import type { DeliveryMode } from '@eze/shared';
 import { router, Stack } from 'expo-router';
-import { useState } from 'react';
-import { Alert, Switch, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { api, supabase } from '@/lib/supabase';
 import { Body, Button, Field, Screen, Title } from '@/lib/ui';
+import { useWhereAmI } from '@/lib/useWhereAmI';
 
 /**
- * Phase 1 home: describe the problem and request help.
- * TODO(phase 2): category picker, AI self-help step before submitting, saved addresses, photos.
+ * Phase 1 home: pick a category and a fixed-price service, choose on-site or remote help, and request it.
+ * Payment is by card in the app only (Phase 3 adds the Stripe card step before the request goes out).
+ * TODO(phase 2): AI self-help step before submitting, saved addresses, photos.
  */
 export default function Home() {
-  const [title, setTitle] = useState('');
+  const { where, error: whereError, refresh: refreshWhere } = useWhereAmI();
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [category, setCategory] = useState<Category | null>(null);
+  const [service, setService] = useState<Service | null>(null);
+  const [mode, setMode] = useState<DeliveryMode>('onsite');
   const [details, setDetails] = useState('');
   const [autoMatch, setAutoMatch] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  // Prices and services follow the customer: whatever city they are in right now.
+  useEffect(() => {
+    if (!where) return;
+    setCategory(null);
+    setService(null);
+    api.catalog(where).then(setCatalog).catch((e) => Alert.alert('Could not load services', e.message));
+  }, [where]);
+
+  const cityLabel = where?.city ?? catalog?.market?.name ?? 'Finding your location…';
+
+  function chooseService(s: Service) {
+    setService(s);
+    setMode(s.deliveryModes.includes('onsite') ? 'onsite' : 'remote');
+  }
+
   async function request() {
+    if (!service || !where) return;
     setBusy(true);
     try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (!perm.granted) throw new Error('We need your location to find technicians near you.');
-      const pos = await Location.getCurrentPositionAsync({});
       const job = await api.jobs.create({
-        title,
+        serviceId: service.id,
+        deliveryMode: mode,
         description: details || undefined,
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude,
         matchMode: autoMatch ? 'auto' : 'customer_pick',
+        lat: where.lat,
+        lng: where.lng,
+        countryCode: where.countryCode,
       });
       await api.jobs.submit(job.id);
       router.push({ pathname: '/job/[id]', params: { id: job.id } });
@@ -37,18 +60,62 @@ export default function Home() {
     }
   }
 
+  const chip = (active: boolean) => ({
+    paddingVertical: 10, paddingHorizontal: 14, borderRadius: 99, borderWidth: 1, borderColor: active ? BRAND.green : '#E5E5E0',
+    backgroundColor: active ? '#EEF5EC' : BRAND.surface,
+  });
+
   return (
     <Screen>
-      <Stack.Screen options={{ title: 'Eze Tech'}} />
-      <Title>What do you need help with?</Title>
-      <Field value={title} onChangeText={setTitle} placeholder="e.g. My Wi-Fi keeps dropping" />
-      <Field value={details} onChangeText={setDetails} placeholder="Anything else the technician should know" multiline style={{ minHeight: 90 }} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Body>Match me with the best technician automatically</Body>
-        <Switch value={autoMatch} onValueChange={setAutoMatch} />
-      </View>
-      <Button label={autoMatch ? 'Find me a technician' : 'See nearby technicians'} onPress={request} busy={busy} />
-      <Button label="Sign out" variant="secondary" onPress={() => supabase.auth.signOut()} />
+      <Stack.Screen options={{ title: 'Eze Tech' }} />
+      <ScrollView contentContainerStyle={{ gap: 14 }}>
+        <Pressable onPress={refreshWhere} accessibilityLabel="Your current city" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text style={{ fontSize: 15, fontWeight: '700', color: BRAND.green }}>📍 {cityLabel}</Text>
+          {where?.region ? <Text style={{ color: BRAND.muted }}>{where.region}</Text> : null}
+        </Pressable>
+        {whereError ? <Body muted>{whereError}</Body> : null}
+        <Title>What do you need help with?</Title>
+        {catalog && !catalog.market && (
+          <Body muted>Eze Tech isn't available in {where?.city ?? 'this area'} yet.</Body>
+        )}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {(catalog?.categories ?? []).map((c) => (
+            <Pressable key={c.id} onPress={() => { setCategory(c); setService(null); }} style={chip(category?.id === c.id)}>
+              <Text>{c.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {category?.services.map((s) => (
+          <Pressable key={s.id} onPress={() => chooseService(s)} style={{ backgroundColor: BRAND.surface, borderRadius: 14, padding: 14, gap: 4, borderWidth: 2, borderColor: service?.id === s.id ? BRAND.green : 'transparent' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <Text style={{ fontSize: 16, fontWeight: '600', flex: 1 }}>{s.name}</Text>
+              <Text style={{ fontSize: 16, fontWeight: '700' }}>{formatPrice(s.priceCents, s.currency)}</Text>
+            </View>
+            {s.description ? <Body muted>{s.description}</Body> : null}
+            <Body muted>{s.deliveryModes.includes('remote') ? (s.deliveryModes.includes('onsite') ? 'On site or remote' : 'Remote only') : 'On site'} · flat price, however long it takes</Body>
+          </Pressable>
+        ))}
+
+        {service && (
+          <>
+            {service.deliveryModes.length > 1 && (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Pressable onPress={() => setMode('onsite')} style={chip(mode === 'onsite')}><Text>Come to me</Text></Pressable>
+                <Pressable onPress={() => setMode('remote')} style={chip(mode === 'remote')}><Text>Remote support</Text></Pressable>
+              </View>
+            )}
+            <Field value={details} onChangeText={setDetails} placeholder="Anything the technician should know" multiline style={{ minHeight: 80 }} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <View style={{ flex: 1 }}><Body>Match me with the best technician automatically</Body></View>
+              <Switch value={autoMatch} onValueChange={setAutoMatch} />
+            </View>
+            <Body muted>You pay {formatPrice(service.priceCents, service.currency)} by card in the app when the job is done. Never pay a technician in cash.</Body>
+            <Button label={autoMatch ? 'Find me a technician' : 'See available technicians'} onPress={request} busy={busy} />
+          </>
+        )}
+        <Button label="Sign out" variant="secondary" onPress={() => supabase.auth.signOut()} />
+      </ScrollView>
     </Screen>
   );
 }
