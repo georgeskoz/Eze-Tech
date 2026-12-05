@@ -1,6 +1,7 @@
 'use client';
 import type { Session } from '@supabase/supabase-js';
-import { formatPrice } from '@eze/client';
+import { formatPrice, locale, t } from '@eze/client';
+import { jobStatus, techStatus } from '@/lib/lang';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -47,12 +48,12 @@ export default function AdminHome() {
   useEffect(() => {
     if (!session) return;
     const load = async () => {
-      const [j, t] = await Promise.all([
+      const [j, tq] = await Promise.all([
         supabase.from('jobs').select('id,title,status,match_mode,delivery_mode,price_cents,currency,markets(name),created_at,offer_attempts').order('created_at', { ascending: false }).limit(50),
         supabase.from('technicians').select('id,status,is_online,rating_avg,jobs_completed').order('created_at', { ascending: false }).limit(50),
       ]);
       setJobs((j.data as unknown as JobRow[]) ?? []);
-      setTechs((t.data as TechRow[]) ?? []);
+      setTechs((tq.data as TechRow[]) ?? []);
     };
     void load();
     const ch = supabase.channel('admin-jobs').on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, () => void load()).subscribe();
@@ -62,14 +63,14 @@ export default function AdminHome() {
   if (!session) {
     return (
       <main>
-        <h1><span className="brand" />Eze Tech Admin</h1>
-        <p className="muted">Sign in with your admin email. We will send you a link.</p>
+        <h1><span className="brand" />{t('Eze Tech Admin')}</h1>
+        <p className="muted">{t('Sign in with your admin email. We will send you a link.')}</p>
         {sent ? (
-          <p>Check your inbox.</p>
+          <p>{t('Check your inbox.')}</p>
         ) : (
           <form onSubmit={async (e) => { e.preventDefault(); await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } }); setSent(true); }} style={{ display: 'flex', gap: 8 }}>
             <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@eze-tech.net" />
-            <button type="submit">Send link</button>
+            <button type="submit">{t('Send link')}</button>
           </form>
         )}
       </main>
@@ -79,48 +80,48 @@ export default function AdminHome() {
   return (
     <main>
       <header>
-        <h1><span className="brand" />Eze Tech Admin</h1>
-        <span style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-          <Link href="/jobs">Jobs</Link>
-          <Link href="/customers">Customers</Link>
-          <Link href="/disputes">Problems</Link>
-          <Link href="/payments">Payments</Link>
-          <Link href="/technicians">Technicians</Link>
-          <Link href="/prices">Services & prices</Link>
-          <Link href="/invoices">Invoices</Link>
-          <button onClick={() => supabase.auth.signOut()}>Sign out</button>
+        <h1><span className="brand" />{t('Eze Tech Admin')}</h1>
+        <span style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginRight: 90 }}>
+          <Link href="/jobs">{t('Jobs')}</Link>
+          <Link href="/customers">{t('Customers')}</Link>
+          <Link href="/disputes">{t('Problems')}</Link>
+          <Link href="/payments">{t('Payments')}</Link>
+          <Link href="/technicians">{t('Technicians')}</Link>
+          <Link href="/prices">{t('Services & prices')}</Link>
+          <Link href="/invoices">{t('Invoices')}</Link>
+          <button onClick={() => supabase.auth.signOut()}>{t('Sign out')}</button>
         </span>
       </header>
-      <h2>Live jobs <Link href="/jobs" style={{ fontSize: 14, fontWeight: 400 }}>open the jobs board</Link></h2>
+      <h2>{t('Live jobs')} <Link href="/jobs" style={{ fontSize: 14, fontWeight: 400 }}>{t('open the jobs board')}</Link></h2>
       <table>
-        <thead><tr><th>Created</th><th>Title</th><th>Status</th><th>City</th><th>Type</th><th>Price</th><th>Mode</th><th>Rings</th></tr></thead>
+        <thead><tr><th>{t('Created')}</th><th>{t('Title')}</th><th>{t('Status')}</th><th>{t('City')}</th><th>{t('Type')}</th><th>{t('Price')}</th><th>{t('Mode')}</th><th>{t('Rings')}</th></tr></thead>
         <tbody>
           {jobs.map((j) => (
             <tr key={j.id}>
-              <td>{new Date(j.created_at).toLocaleString()}</td>
+              <td>{new Date(j.created_at).toLocaleString(locale())}</td>
               <td><Link href={`/jobs/${j.id}`}>{j.title}</Link></td>
-              <td><span className="pill">{j.status}</span></td>
+              <td><span className="pill">{jobStatus(j.status)}</span></td>
               <td>{j.markets?.name ?? ''}</td>
-              <td>{j.delivery_mode === 'remote' ? 'Remote' : 'On site'}</td>
+              <td>{j.delivery_mode === 'remote' ? t('Remote') : t('On site')}</td>
               <td>{formatPrice(j.price_cents, j.currency)}</td>
-              <td>{j.match_mode === 'auto' ? 'Auto-match' : 'Customer picks'}</td>
+              <td>{j.match_mode === 'auto' ? t('Auto-match') : t('Customer picks')}</td>
               <td>{j.offer_attempts}</td>
             </tr>
           ))}
-          {jobs.length === 0 && <tr><td colSpan={8} className="muted">No jobs yet.</td></tr>}
+          {jobs.length === 0 && <tr><td colSpan={8} className="muted">{t('No jobs yet.')}</td></tr>}
         </tbody>
       </table>
-      <h2>Technicians</h2>
+      <h2>{t('Technicians')}</h2>
       <table>
-        <thead><tr><th>Id</th><th>Status</th><th>Online</th><th>Rating</th><th>Jobs done</th></tr></thead>
+        <thead><tr><th>{t('Id')}</th><th>{t('Status')}</th><th>{t('Online')}</th><th>{t('Rating')}</th><th>{t('Jobs done')}</th></tr></thead>
         <tbody>
-          {techs.map((t) => (
-            <tr key={t.id}>
-              <td className="muted">{t.id.slice(0, 8)}</td>
-              <td><span className="pill">{t.status}</span></td>
-              <td>{t.is_online ? 'Yes' : 'No'}</td>
-              <td>{t.rating_avg ?? 'New'}</td>
-              <td>{t.jobs_completed}</td>
+          {techs.map((tech) => (
+            <tr key={tech.id}>
+              <td className="muted">{tech.id.slice(0, 8)}</td>
+              <td><span className="pill">{techStatus(tech.status)}</span></td>
+              <td>{tech.is_online ? t('Yes') : t('No')}</td>
+              <td>{tech.rating_avg ?? t('New')}</td>
+              <td>{tech.jobs_completed}</td>
             </tr>
           ))}
         </tbody>

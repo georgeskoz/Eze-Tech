@@ -113,7 +113,7 @@ dispatch worker also need the service role key and a direct database URL, which 
 - App text: English strings are wrapped in `t('...')`; the French is in `packages/client/src/fr.ts`. `pnpm --filter @eze/shared test` fails if a string has no French or a `{placeholder}` doesn't match.
 - Service, category and skill names have French versions (`name_fr`, `description_fr`), edited in the admin's Services & prices. Notifications (`apps/dispatch-worker/src/push-text.ts`) and invoices are in French too (TPS/TVQ/TVH).
 - Error messages from the server are shown in French too (the app translates them; the same test checks every server message has French).
-- Not translated yet: the admin portal (English only).
+- The admin portal is in English and French too: EN/FR switch at the top right of every page (remembered in the browser; starts in the browser's language).
 
 ## Card payments and payouts (Stripe)
 
