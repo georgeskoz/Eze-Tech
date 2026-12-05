@@ -92,7 +92,7 @@ dispatch worker also need the service role key and a direct database URL, which 
 
 - The customer describes the problem. The AI suggests up to 4 safe quick fixes, the right service from the city's price list, and on-site vs remote.
 - If the tips work, nothing is booked. If not, the customer books the suggested service in one tap (or picks one themselves). The technician sees a short AI summary on the offer.
-- The AI only turns on when the server has `ANTHROPIC_API_KEY` set; without it the app just hides the tips. Model: `AI_MODEL` (default `claude-opus-5-5`).
+- The AI only turns on when the server has `ANTHROPIC_API_KEY` set; without it the app says the helper is unavailable and the customer picks a service as usual. Model: `AI_MODEL` (default `claude-opus-5-5`).
 - Limits per customer: `AI_LIMIT_PER_HOUR` (10) and `AI_LIMIT_PER_DAY` (30). Usage counts (tokens only) are kept in `ai_requests`; the problem text is never stored or logged by the AI step.
 
 ## Placeholders to decide (search for `TODO(georges)`)
