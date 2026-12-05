@@ -198,7 +198,7 @@ do $$ begin
   assert (select count(*) from public.jobs) = 0, 'Bo (not involved anymore) sees no jobs';
   assert (select count(*) from public.invoices) = 0, 'Bo sees no invoices';
   assert (select count(*) from public.organizations) = 0, 'Bo sees no businesses';
-  assert (select count(*) from public.public_technician_cards) = 4, 'public cards visible';
+  assert (select count(*) from public.public_technician_cards) = 1, 'card view follows RLS: a tech sees only their own card';
 end $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000c001', false);
 do $$ begin

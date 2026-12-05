@@ -57,6 +57,13 @@ pnpm --filter @eze/admin dev    # admin on :3001
 pnpm --filter @eze/customer dev # Expo
 ```
 
+## Hosted database (Supabase)
+
+Project `fwmtyvobwfjlapxuydkv` (free tier, US East) has all migrations in `supabase/migrations` and `supabase/seed.sql`
+loaded, with pg_cron on (offer expiry every 5 s, search timeout every minute). The apps' `.env.example` files already
+hold the public URL and publishable key: `cp apps/customer/.env.example apps/customer/.env` and so on. The API and the
+dispatch worker also need the service role key and a direct database URL, which stay in your own `.env` only.
+
 ## Placeholders to decide (search for `TODO(georges)`)
 
 - Which cities open first (seeded: Ottawa, Gatineau, Montreal, Toronto, Los Angeles, plus Canada and US country prices).
