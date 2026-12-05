@@ -134,6 +134,7 @@ export default function Home() {
           <Text style={{ fontSize: 44, fontWeight: '800', textAlign: 'center' }}>{secondsLeft}s</Text>
           <Text style={{ fontSize: 20, fontWeight: '700' }}>{offer.title}</Text>
           {offer.description ? <Body>{offer.description}</Body> : null}
+          {offer.ai_summary ? <Body muted>AI summary: {offer.ai_summary}</Body> : null}
           <Body>
             {offer.delivery_mode === 'remote'
               ? 'Remote support'

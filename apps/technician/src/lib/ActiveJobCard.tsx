@@ -69,6 +69,7 @@ export function ActiveJobCard({ job, onChange }: { job: ActiveJob; onChange: () 
       <Text style={{ fontSize: 20, fontWeight: '700' }}>{job.title}</Text>
       <Body>{customer}</Body>
       {job.description ? <Body muted>{job.description}</Body> : null}
+      {job.ai_summary ? <Body muted>AI summary: {job.ai_summary}</Body> : null}
       {job.delivery_mode === 'remote' ? (
         <Body>Remote support: contact the customer through the app to start the session.</Body>
       ) : (

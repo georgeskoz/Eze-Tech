@@ -1,9 +1,10 @@
-import type { Catalog, Category, Organization, Service } from '@eze/client';
+import type { Catalog, Category, Organization, Service, TriageSuggestion } from '@eze/client';
 import { BRAND, formatPrice } from '@eze/client';
 import type { DeliveryMode } from '@eze/shared';
 import { router, Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { AiHelper } from '@/lib/AiHelper';
 import { registerForPush, unregisterPush } from '@/lib/push';
 import { api, supabase } from '@/lib/supabase';
 import { Body, Button, Field, Screen, Title } from '@/lib/ui';
@@ -13,7 +14,7 @@ import { useWhereAmI } from '@/lib/useWhereAmI';
 /**
  * Phase 1 home: pick a category and a fixed-price service, choose on-site or remote help, and request it.
  * Payment is by card in the app only (Phase 3 adds the Stripe card step before the request goes out).
- * TODO(phase 2): AI self-help step before submitting, saved addresses, photos.
+ * The AI helper (top) suggests safe quick fixes and the right service first. TODO: saved addresses, photos.
  */
 export default function Home() {
   useTermsGate();
@@ -27,6 +28,7 @@ export default function Home() {
   const [details, setDetails] = useState('');
   const [autoMatch, setAutoMatch] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [ai, setAi] = useState<TriageSuggestion | null>(null);
 
   useEffect(() => {
     api.organizations.mine().then((o) => setOrgs(o.filter((x) => x.can_request))).catch(() => {});
@@ -48,6 +50,18 @@ export default function Home() {
     setMode(s.deliveryModes.includes('onsite') ? 'onsite' : 'remote');
   }
 
+  // The AI helper picked a service: select it with its suggested on-site/remote choice and keep the description.
+  function bookFromAi(s: TriageSuggestion | null, description: string) {
+    setAi(s);
+    setDetails(description);
+    const cat = s?.service ? catalog?.categories.find((c) => c.services.some((x) => x.id === s.service!.id)) : null;
+    if (!cat || !s?.service) return;
+    const svc = cat.services.find((x) => x.id === s.service!.id)!;
+    setCategory(cat);
+    setService(svc);
+    setMode(s.delivery_mode && svc.deliveryModes.includes(s.delivery_mode) ? s.delivery_mode : svc.deliveryModes.includes('onsite') ? 'onsite' : 'remote');
+  }
+
   async function request() {
     if (!service || !where) return;
     setBusy(true);
@@ -62,6 +76,8 @@ export default function Home() {
         countryCode: where.countryCode,
         regionCode: where.regionCode,
         organizationId: forOrg ?? undefined,
+        aiSummary: ai && ai.service?.id === service.id ? ai.summary : undefined,
+        aiSelfHelpShown: !!ai,
       });
       await api.jobs.submit(job.id);
       router.push({ pathname: '/job/[id]', params: { id: job.id } });
@@ -86,7 +102,8 @@ export default function Home() {
           {where?.region ? <Text style={{ color: BRAND.muted }}>{where.region}</Text> : null}
         </Pressable>
         {whereError ? <Body muted>{whereError}</Body> : null}
-        <Title>What do you need help with?</Title>
+        {catalog?.market && <AiHelper where={where} onBook={bookFromAi} />}
+        <Title>Or pick a service</Title>
         {catalog && !catalog.market && (
           <Body muted>Eze Tech isn't available in {where?.city ?? 'this area'} yet.</Body>
         )}
