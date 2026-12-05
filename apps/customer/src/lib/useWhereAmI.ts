@@ -1,5 +1,6 @@
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useState } from 'react';
+import { t } from '@eze/client';
 
 export interface WhereAmI {
   lat: number;
@@ -25,7 +26,7 @@ export function useWhereAmI() {
   const refresh = useCallback(async () => {
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
-      if (!perm.granted) throw new Error('Turn on location so we can find technicians and prices where you are.');
+      if (!perm.granted) throw new Error(t('Turn on location so we can find technicians and prices where you are.'));
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const [place] = await Location.reverseGeocodeAsync(pos.coords).catch(() => []);
       setWhere({

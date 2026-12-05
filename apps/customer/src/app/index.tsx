@@ -1,5 +1,5 @@
 import type { Catalog, Category, Organization, SavedAddress, Service, TriageSuggestion } from '@eze/client';
-import { BRAND, formatPrice } from '@eze/client';
+import { BRAND, formatPrice, t } from '@eze/client';
 import type { DeliveryMode } from '@eze/shared';
 import { router, Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -58,10 +58,10 @@ export default function Home() {
     if (!where) return;
     setCategory(null);
     setService(null);
-    api.catalog(where).then(setCatalog).catch((e) => Alert.alert('Could not load services', e.message));
+    api.catalog(where).then(setCatalog).catch((e) => Alert.alert(t('Could not load services'), e.message));
   }, [where]);
 
-  const cityLabel = where?.city ?? catalog?.market?.name ?? 'Finding your location…';
+  const cityLabel = where?.city ?? catalog?.market?.name ?? t('Finding your location…');
 
   function chooseService(s: Service) {
     setService(s);
@@ -84,7 +84,7 @@ export default function Home() {
     if (!service || !where) return;
     const place = placeId ? saved.find((a) => a.id === placeId) : null;
     if (mode === 'onsite' && !place && addressText.trim().length < 5) {
-      return Alert.alert('Where should the technician go?', 'Please type your address, with the apartment or buzzer number.');
+      return Alert.alert(t('Where should the technician go?'), t('Please type your address, with the apartment or buzzer number.'));
     }
     setBusy(true);
     try {
@@ -105,7 +105,7 @@ export default function Home() {
       await api.jobs.submit(job.id);
       router.push({ pathname: '/job/[id]', params: { id: job.id } });
     } catch (e) {
-      Alert.alert('Could not send request', (e as Error).message);
+      Alert.alert(t('Could not send request'), (e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -120,15 +120,15 @@ export default function Home() {
     <Screen>
       <Stack.Screen options={{ title: 'Eze Tech' }} />
       <ScrollView contentContainerStyle={{ gap: 14 }}>
-        <Pressable onPress={refreshWhere} accessibilityLabel="Your current city" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <Pressable onPress={refreshWhere} accessibilityLabel={t('Your current city')} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Text style={{ fontSize: 15, fontWeight: '700', color: BRAND.green }}>📍 {cityLabel}</Text>
           {where?.region ? <Text style={{ color: BRAND.muted }}>{where.region}</Text> : null}
         </Pressable>
         {whereError ? <Body muted>{whereError}</Body> : null}
         {catalog?.market && <AiHelper where={where} onBook={bookFromAi} />}
-        <Title>Or pick a service</Title>
+        <Title>{t('Or pick a service')}</Title>
         {catalog && !catalog.market && (
-          <Body muted>Eze Tech isn't available in {where?.city ?? 'this area'} yet.</Body>
+          <Body muted>{t("Eze Tech isn't available in {city} yet.", { city: where?.city ?? t('this area') })}</Body>
         )}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {(catalog?.categories ?? []).map((c) => (
@@ -145,7 +145,7 @@ export default function Home() {
               <Text style={{ fontSize: 16, fontWeight: '700' }}>{formatPrice(s.priceCents, s.currency)}</Text>
             </View>
             {s.description ? <Body muted>{s.description}</Body> : null}
-            <Body muted>{s.deliveryModes.includes('remote') ? (s.deliveryModes.includes('onsite') ? 'On site or remote' : 'Remote only') : 'On site'} · flat price, however long it takes</Body>
+            <Body muted>{s.deliveryModes.includes('remote') ? (s.deliveryModes.includes('onsite') ? t('On site or remote') : t('Remote only')) : t('On site')} · {t('flat price, however long it takes')}</Body>
           </Pressable>
         ))}
 
@@ -153,49 +153,50 @@ export default function Home() {
           <>
             {service.deliveryModes.length > 1 && (
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Pressable onPress={() => setMode('onsite')} style={chip(mode === 'onsite')}><Text>Come to me</Text></Pressable>
-                <Pressable onPress={() => setMode('remote')} style={chip(mode === 'remote')}><Text>Remote support</Text></Pressable>
+                <Pressable onPress={() => setMode('onsite')} style={chip(mode === 'onsite')}><Text>{t('Come to me')}</Text></Pressable>
+                <Pressable onPress={() => setMode('remote')} style={chip(mode === 'remote')}><Text>{t('Remote support')}</Text></Pressable>
               </View>
             )}
             {mode === 'onsite' && (
               <>
-                <Body>Where should the technician go?</Body>
+                <Body>{t('Where should the technician go?')}</Body>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  <Pressable onPress={() => setPlaceId(null)} style={chip(placeId === null)}><Text>Here</Text></Pressable>
+                  <Pressable onPress={() => setPlaceId(null)} style={chip(placeId === null)}><Text>{t('Here')}</Text></Pressable>
                   {saved.map((a) => (
                     <Pressable key={a.id} onPress={() => setPlaceId(a.id)} style={chip(placeId === a.id)}><Text>{a.label ?? a.address_text}</Text></Pressable>
                   ))}
                 </View>
                 {placeId === null ? (
-                  <Field value={addressText} onChangeText={setAddressText} placeholder="Address, apartment or buzzer" autoComplete="street-address" />
+                  <Field value={addressText} onChangeText={setAddressText} placeholder={t('Address, apartment or buzzer')} autoComplete="street-address" />
                 ) : (
                   <Body muted>{saved.find((a) => a.id === placeId)?.address_text}</Body>
                 )}
               </>
             )}
-            <Field value={details} onChangeText={setDetails} placeholder="Anything the technician should know" multiline style={{ minHeight: 80 }} />
+            <Field value={details} onChangeText={setDetails} placeholder={t('Anything the technician should know')} multiline style={{ minHeight: 80 }} />
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <View style={{ flex: 1 }}><Body>Match me with the best technician automatically</Body></View>
+              <View style={{ flex: 1 }}><Body>{t('Match me with the best technician automatically')}</Body></View>
               <Switch value={autoMatch} onValueChange={setAutoMatch} />
             </View>
             {orgs.length > 0 && (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                <Pressable onPress={() => setForOrg(null)} style={chip(forOrg === null)}><Text>For me</Text></Pressable>
+                <Pressable onPress={() => setForOrg(null)} style={chip(forOrg === null)}><Text>{t('For me')}</Text></Pressable>
                 {orgs.map((o) => (
-                  <Pressable key={o.id} onPress={() => setForOrg(o.id)} style={chip(forOrg === o.id)}><Text>For {o.legal_name}</Text></Pressable>
+                  <Pressable key={o.id} onPress={() => setForOrg(o.id)} style={chip(forOrg === o.id)}><Text>{t('For {name}', { name: o.legal_name })}</Text></Pressable>
                 ))}
               </View>
             )}
             <Body muted>
-              You pay {formatPrice(service.priceCents, service.currency)}
-              {catalog?.taxes.length ? ` + ${catalog.taxes.map((t) => t.name).join(' + ')}` : ''} by card in the app when the job is done.
-              Your invoice will be in the app. Never pay a technician in cash.
+              {t('You pay {price}{taxes} by card in the app when the job is done. Your invoice will be in the app. Never pay a technician in cash.', {
+                price: formatPrice(service.priceCents, service.currency),
+                taxes: catalog?.taxes.length ? ` + ${catalog.taxes.map((x) => x.name).join(' + ')}` : '',
+              })}
             </Body>
-            <Button label={autoMatch ? 'Find me a technician' : 'See available technicians'} onPress={request} busy={busy} />
+            <Button label={autoMatch ? t('Find me a technician') : t('See available technicians')} onPress={request} busy={busy} />
           </>
         )}
-        <Button label="Business account" variant="secondary" onPress={() => router.push('/business')} />
-        <Button label="My account" variant="secondary" onPress={() => router.push('/account')} />
+        <Button label={t('Business account')} variant="secondary" onPress={() => router.push('/business')} />
+        <Button label={t('My account')} variant="secondary" onPress={() => router.push('/account')} />
       </ScrollView>
     </Screen>
   );

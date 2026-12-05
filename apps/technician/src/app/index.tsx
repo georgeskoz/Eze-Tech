@@ -1,5 +1,5 @@
 import type { ActiveJob, CurrentOffer } from '@eze/client';
-import { BRAND, formatPrice } from '@eze/client';
+import { BRAND, formatPrice, t } from '@eze/client';
 import * as Location from 'expo-location';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -67,17 +67,38 @@ export default function Home() {
     if (offer && secondsLeft === 0) setOffer(null);
   }, [offer, secondsLeft]);
 
+  async function startSharingLocation() {
+    const perm = await Location.requestForegroundPermissionsAsync();
+    if (!perm.granted) throw new Error(t('Location is needed to receive nearby jobs.'));
+    const pos = await Location.getCurrentPositionAsync({});
+    await api.technician.setLocation(pos.coords.latitude, pos.coords.longitude);
+    watcher.current?.remove();
+    watcher.current = await Location.watchPositionAsync({ accuracy: Location.Accuracy.Balanced, timeInterval: 15_000, distanceInterval: 50 }, (p) =>
+      void api.technician.setLocation(p.coords.latitude, p.coords.longitude),
+    );
+  }
+
+  // Start in the state the server has (e.g. after reopening the app), and stop watching location when leaving.
+  useEffect(() => {
+    api.technician
+      .me()
+      .then(async (me) => {
+        if (!me.is_online) return;
+        setOnline(true);
+        await startSharingLocation();
+      })
+      .catch(() => {});
+    return () => {
+      watcher.current?.remove();
+      watcher.current = null;
+    };
+  }, []);
+
   async function toggleOnline(next: boolean) {
     setBusy(true);
     try {
       if (next) {
-        const perm = await Location.requestForegroundPermissionsAsync();
-        if (!perm.granted) throw new Error('Location is needed to receive nearby jobs.');
-        const pos = await Location.getCurrentPositionAsync({});
-        await api.technician.setLocation(pos.coords.latitude, pos.coords.longitude);
-        watcher.current = await Location.watchPositionAsync({ accuracy: Location.Accuracy.Balanced, timeInterval: 15_000, distanceInterval: 50 }, (p) =>
-          void api.technician.setLocation(p.coords.latitude, p.coords.longitude),
-        );
+        await startSharingLocation();
       } else {
         watcher.current?.remove();
         watcher.current = null;
@@ -85,7 +106,7 @@ export default function Home() {
       await api.technician.setOnline(next);
       setOnline(next);
     } catch (e) {
-      Alert.alert('Could not change status', (e as Error).message);
+      Alert.alert(t('Could not change status'), (e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -102,7 +123,7 @@ export default function Home() {
         await api.offers.decline(offer.id);
       }
     } catch (e) {
-      Alert.alert('Too late', (e as Error).message);
+      Alert.alert(t('Too late'), (e as Error).message);
     } finally {
       setOffer(null);
       setBusy(false);
@@ -113,17 +134,17 @@ export default function Home() {
     <Screen>
       <Stack.Screen options={{ title: 'Eze Tech Pro' }} />
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Title>{online ? 'You are online' : 'You are offline'}</Title>
+        <Title>{online ? t('You are online') : t('You are offline')}</Title>
         <Switch value={online} onValueChange={toggleOnline} disabled={busy} trackColor={{ true: BRAND.green }} />
       </View>
-      <Body muted>{online ? 'Nearby requests will ring here.' : 'Go online to start receiving requests.'}</Body>
+      <Body muted>{online ? t('Nearby requests will ring here.') : t('Go online to start receiving requests.')}</Body>
 
       {status && status !== 'approved' && (
         <View style={{ backgroundColor: BRAND.yellow, borderRadius: 14, padding: 14, gap: 8 }}>
           <Text style={{ fontWeight: '700' }}>
-            {status === 'rejected' ? 'Your profile needs changes' : status === 'suspended' ? 'Your account is suspended' : 'Finish your profile to start getting jobs'}
+            {status === 'rejected' ? t('Your profile needs changes') : status === 'suspended' ? t('Your account is suspended') : t('Finish your profile to start getting jobs')}
           </Text>
-          <Button label="Open my profile" variant="secondary" onPress={() => router.push('/profile')} />
+          <Button label={t('Open my profile')} variant="secondary" onPress={() => router.push('/profile')} />
         </View>
       )}
 
@@ -134,22 +155,22 @@ export default function Home() {
           <Text style={{ fontSize: 44, fontWeight: '800', textAlign: 'center' }}>{secondsLeft}s</Text>
           <Text style={{ fontSize: 20, fontWeight: '700' }}>{offer.title}</Text>
           {offer.description ? <Body>{offer.description}</Body> : null}
-          {offer.ai_summary ? <Body muted>AI summary: {offer.ai_summary}</Body> : null}
+          {offer.ai_summary ? <Body muted>{t('AI summary: {text}', { text: offer.ai_summary })}</Body> : null}
           <Body>
             {offer.delivery_mode === 'remote'
-              ? 'Remote support'
-              : `${offer.eta_minutes ?? '?'} min away${offer.distance_m != null ? ` · ${(offer.distance_m / 1000).toFixed(1)} km` : ''}`}
+              ? t('Remote support')
+              : `${t('{n} min away', { n: offer.eta_minutes ?? '?' })}${offer.distance_m != null ? ` · ${(offer.distance_m / 1000).toFixed(1)} km` : ''}`}
           </Body>
-          <Text style={{ fontSize: 22, fontWeight: '800' }}>You earn {formatPrice(offer.payout_cents, offer.currency)}</Text>
-          <Body>Paid to you through the app. Customers pay by card only; never accept cash.</Body>
-          <Button label="Accept" onPress={() => respond(true)} busy={busy} variant="secondary" />
-          <Button label="Decline" onPress={() => respond(false)} busy={busy} variant="danger" />
+          <Text style={{ fontSize: 22, fontWeight: '800' }}>{t('You earn {amount}', { amount: formatPrice(offer.payout_cents, offer.currency) })}</Text>
+          <Body>{t('Paid to you through the app. Customers pay by card only; never accept cash.')}</Body>
+          <Button label={t('Accept')} onPress={() => respond(true)} busy={busy} variant="secondary" />
+          <Button label={t('Decline')} onPress={() => respond(false)} busy={busy} variant="danger" />
         </View>
       )}
 
-      <Button label="My profile" variant="secondary" onPress={() => router.push('/profile')} />
-      <Button label="My jobs and earnings" variant="secondary" onPress={() => router.push('/history')} />
-      <Button label="Sign out" variant="secondary" onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
+      <Button label={t('My profile')} variant="secondary" onPress={() => router.push('/profile')} />
+      <Button label={t('My jobs and earnings')} variant="secondary" onPress={() => router.push('/history')} />
+      <Button label={t('Sign out')} variant="secondary" onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
     </Screen>
   );
 }

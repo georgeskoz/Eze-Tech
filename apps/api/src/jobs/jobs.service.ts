@@ -106,10 +106,12 @@ export class JobsService {
     return job;
   }
 
-  async skills() {
+  async skills(lang: 'en' | 'fr' = 'en') {
+    const fr = lang === 'fr';
     return this.sql`
-      select c.id, c.slug, c.name,
-             coalesce(json_agg(json_build_object('id', s.id, 'slug', s.slug, 'name', s.name) order by s.name)
+      select c.id, c.slug, case when ${fr} then coalesce(c.name_fr, c.name) else c.name end as name,
+             coalesce(json_agg(json_build_object('id', s.id, 'slug', s.slug,
+                       'name', case when ${fr} then coalesce(s.name_fr, s.name) else s.name end) order by s.name)
                       filter (where s.id is not null), '[]') as skills
       from public.service_categories c left join public.skills s on s.category_id = c.id and s.is_active
       where c.is_active
@@ -127,12 +129,15 @@ export class JobsService {
    * The price list where the customer is right now: categories with the services that have a price in this market
    * (city price, else country price), in local currency. Empty when Eze-Tech doesn't operate there yet.
    */
-  async catalog(lat: number, lng: number, countryCode?: string, regionCode?: string) {
+  async catalog(lat: number, lng: number, countryCode?: string, regionCode?: string, lang: 'en' | 'fr' = 'en') {
+    const fr = lang === 'fr';
     const market = await this.resolveMarket(lat, lng, countryCode);
     if (!market) return { market: null, categories: [], taxes: [] };
     const categories = await this.sql`
-      select c.id, c.slug, c.name, c.icon,
-             json_agg(json_build_object('id', s.id, 'slug', s.slug, 'name', s.name, 'description', s.description,
+      select c.id, c.slug, case when ${fr} then coalesce(c.name_fr, c.name) else c.name end as name, c.icon,
+             json_agg(json_build_object('id', s.id, 'slug', s.slug,
+                       'name', case when ${fr} then coalesce(s.name_fr, s.name) else s.name end,
+                       'description', case when ${fr} then coalesce(s.description_fr, s.description) else s.description end,
                        'priceCents', p.price_cents, 'currency', p.currency, 'deliveryModes', s.delivery_modes,
                        'estimatedMinutes', s.estimated_minutes) order by s.sort_order, s.name) as services
       from public.service_categories c

@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Inject, NotFoundException, Param, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Header, Inject, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import type { Sql } from '@eze/db';
 import { CurrentUser, type AuthUser } from '../auth/auth.guard.js';
 import { renderInvoiceHtml, type InvoiceRow } from '@eze/client';
@@ -41,7 +41,7 @@ export class InvoicesController {
   @Get('invoices/:id/html')
   @Header('Content-Type', 'text/html; charset=utf-8')
   @Header('Cache-Control', 'private, no-store')
-  async html(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
-    return renderInvoiceHtml(await this.loadVisible({ id }, user));
+  async html(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Query('lang') lang?: string) {
+    return renderInvoiceHtml(await this.loadVisible({ id }, user), lang === 'fr' ? 'fr' : 'en');
   }
 }

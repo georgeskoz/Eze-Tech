@@ -208,6 +208,10 @@ describe.skipIf(!url)('API', () => {
     expect(html.headers['content-type']).toContain('text/html');
     expect(html.text).toContain(inv.body.number);
     expect(html.text).toContain('$113.83');
+    const htmlFr = await request(s).get(`/invoices/${inv.body.id}/html?lang=fr`).set(await auth('customer')).expect(200);
+    expect(htmlFr.text).toContain('Facture');
+    expect(htmlFr.text).toContain('TVQ');
+    expect(htmlFr.text.replace(/\s/g, ' ')).toContain('113,83 $');
     await request(s).get(`/invoices/${inv.body.id}/html`).set(await auth('other')).expect(404);
     expect((await request(s).get('/invoices').set(await auth('customer')).expect(200)).body).toHaveLength(1);
   });
@@ -517,5 +521,20 @@ describe.skipIf(!url)('API', () => {
     expect((await sql`select count(*)::int as n from customer_addresses where customer_id = ${leaver}`)[0]!.n).toBe(0);
     expect((await sql`select count(*)::int as n from jobs where id = ${jobId}`)[0]!.n).toBe(1); // records kept
     await request(s).get('/me').set(await as()).expect(403); // signed out for good
+  });
+
+  it('French: catalog and skills come back in French; the account language can be saved on its own', async () => {
+    const s = app.getHttpServer();
+    const fr = await request(s).get('/catalog?lat=45.5019&lng=-73.5674&lang=fr').expect(200);
+    const names = fr.body.categories.flatMap((c: { name: string; services: { name: string }[] }) => [c.name, ...c.services.map((x) => x.name)]);
+    expect(names).toContain('Réseau et Wi-Fi');
+    expect(names).toContain('Installation Wi-Fi ou correction de zones mortes');
+    const en = await request(s).get('/catalog?lat=45.5019&lng=-73.5674').expect(200);
+    expect(en.body.categories.map((c: { name: string }) => c.name)).toContain('Networking & Wi-Fi');
+    const skills = await request(s).get('/skills?lang=fr').expect(200);
+    expect(skills.body.flatMap((c: { skills: { name: string }[] }) => c.skills.map((k) => k.name))).toContain('Imprimantes et numériseurs');
+    expect((await request(s).put('/me').set(await auth('customer')).send({ locale: 'fr' }).expect(200)).body).toMatchObject({ locale: 'fr', full_name: 'Casey' });
+    await request(s).put('/me').set(await auth('customer')).send({}).expect(400);
+    await request(s).put('/me').set(await auth('customer')).send({ locale: 'en' }).expect(200);
   });
 });

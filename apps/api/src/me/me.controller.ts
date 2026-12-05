@@ -5,10 +5,12 @@ import { CurrentUser, type AuthUser } from '../auth/auth.guard.js';
 import { SQL } from '../common/tokens.js';
 import { parse } from '../common/zod.js';
 
-const Profile = z.object({
-  fullName: z.string().trim().min(2).max(120),
-  locale: z.enum(['en', 'fr']).optional(),
-});
+const Profile = z
+  .object({
+    fullName: z.string().trim().min(2).max(120).optional(),
+    locale: z.enum(['en', 'fr']).optional(),
+  })
+  .refine((v) => v.fullName !== undefined || v.locale !== undefined, { message: 'Nothing to update' });
 const Address = z.object({
   label: z.string().trim().max(40).optional(),
   addressText: z.string().trim().min(5).max(300),
@@ -50,7 +52,7 @@ export class MeController {
   async update(@CurrentUser() user: AuthUser, @Body() body: unknown) {
     const { fullName, locale } = parse(Profile, body);
     const [p] = await this.sql`
-      update public.profiles set full_name = ${fullName}, locale = coalesce(${locale ?? null}, locale)
+      update public.profiles set full_name = coalesce(${fullName ?? null}, full_name), locale = coalesce(${locale ?? null}, locale)
       where id = ${user.id}::uuid returning id, role, full_name, phone, email, locale, created_at`;
     return p;
   }

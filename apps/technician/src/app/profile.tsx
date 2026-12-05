@@ -1,8 +1,9 @@
 import type { SkillCategory, TechnicianProfile } from '@eze/client';
-import { BRAND, DOCUMENT_KINDS } from '@eze/client';
+import { BRAND, DOCUMENT_KINDS, t } from '@eze/client';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { LanguagePicker } from '@/lib/i18n';
 import { unregisterPush } from '@/lib/push';
 import { api, supabase } from '@/lib/supabase';
 import { Body, Button, Field, Title } from '@/lib/ui';
@@ -40,7 +41,7 @@ export default function Profile() {
     setLevels(Object.fromEntries(p.skills.map((s) => [s.skill_id, s.proficiency])));
   }, []);
   useEffect(() => {
-    load().catch((e) => Alert.alert('Could not load your profile', e.message));
+    load().catch((e) => Alert.alert(t('Could not load your profile'), e.message));
   }, [load]);
 
   async function run(key: string, fn: () => Promise<unknown>, done?: string) {
@@ -48,9 +49,9 @@ export default function Profile() {
     try {
       await fn();
       await load();
-      if (done) Alert.alert(done);
+      if (done) Alert.alert(t(done));
     } catch (e) {
-      Alert.alert('Something went wrong', (e as Error).message);
+      Alert.alert(t('Something went wrong'), (e as Error).message);
     } finally {
       setBusy(null);
     }
@@ -72,23 +73,23 @@ export default function Profile() {
   if (!profile) return <View style={{ flex: 1, backgroundColor: BRAND.background }} />;
   return (
     <ScrollView style={{ flex: 1, backgroundColor: BRAND.background }} contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: 60 }}>
-      <Stack.Screen options={{ title: 'My profile' }} />
+      <Stack.Screen options={{ title: t('My profile') }} />
       <View style={{ backgroundColor: profile.status === 'approved' ? '#E6F2E4' : BRAND.surface, borderRadius: 14, padding: 14, gap: 4 }}>
-        <Text style={{ fontWeight: '700' }}>{STATUS_TEXT[profile.status] ?? profile.status}</Text>
-        {profile.review_note ? <Body>Note from Eze Tech: {profile.review_note}</Body> : null}
-        {profile.status === 'pending_review' && <Body muted>{profile.submitted_at ? 'Thanks! We are reviewing your profile.' : 'Fill in your profile and send it for review.'}</Body>}
+        <Text style={{ fontWeight: '700' }}>{STATUS_TEXT[profile.status] ? t(STATUS_TEXT[profile.status]!) : profile.status}</Text>
+        {profile.review_note ? <Body>{t('Note from Eze Tech: {note}', { note: profile.review_note })}</Body> : null}
+        {profile.status === 'pending_review' && <Body muted>{profile.submitted_at ? t('Thanks! We are reviewing your profile.') : t('Fill in your profile and send it for review.')}</Body>}
       </View>
 
-      <Title>About you</Title>
-      <Field placeholder="Full legal name" value={fullName} onChangeText={setFullName} autoComplete="name" />
-      <Field placeholder="Short bio customers will see (optional)" value={bio} onChangeText={setBio} multiline maxLength={1000} />
+      <Title>{t('About you')}</Title>
+      <Field placeholder={t('Full legal name')} value={fullName} onChangeText={setFullName} autoComplete="name" />
+      <Field placeholder={t('Short bio customers will see (optional)')} value={bio} onChangeText={setBio} multiline maxLength={1000} />
 
-      <Title>How you work</Title>
-      <Row label="On-site visits" value={onsite} onChange={setOnsite} />
-      <Row label="Remote support" value={remote} onChange={setRemote} />
+      <Title>{t('How you work')}</Title>
+      <Row label={t('On-site visits')} value={onsite} onChange={setOnsite} />
+      <Row label={t('Remote support')} value={remote} onChange={setRemote} />
       {onsite && (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Body>Travel up to {radius} km</Body>
+          <Body>{t('Travel up to {n} km', { n: radius })}</Body>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Small label="−" onPress={() => setRadius((r) => Math.max(5, r - 5))} />
             <Small label="+" onPress={() => setRadius((r) => Math.min(100, r + 5))} />
@@ -96,8 +97,8 @@ export default function Profile() {
         </View>
       )}
 
-      <Title>Skills</Title>
-      <Body muted>Tap a skill to choose your level. Jobs are matched to these skills.</Body>
+      <Title>{t('Skills')}</Title>
+      <Body muted>{t('Tap a skill to choose your level. Jobs are matched to these skills.')}</Body>
       {categories.map((c) => (
         <View key={c.id} style={{ gap: 6 }}>
           <Text style={{ fontWeight: '700' }}>{c.name}</Text>
@@ -107,54 +108,56 @@ export default function Profile() {
               return (
                 <Pressable key={s.id} onPress={() => cycle(s.id)} accessibilityRole="button"
                   style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 20, backgroundColor: level ? BRAND.yellow : BRAND.surface, borderWidth: 1, borderColor: '#E5E5E0' }}>
-                  <Text>{s.name}{level ? ` · ${LEVELS[level]}` : ''}</Text>
+                  <Text>{s.name}{level ? ` · ${t(LEVELS[level]!)}` : ''}</Text>
                 </Pressable>
               );
             })}
           </View>
         </View>
       ))}
-      <Button label="Save profile" busy={busy === 'save'} onPress={() => run('save', save, 'Profile saved')} />
+      <Button label={t('Save profile')} busy={busy === 'save'} onPress={() => run('save', save, 'Profile saved')} />
 
-      <Title>Documents</Title>
-      <Body muted>Photos or PDFs, kept private: only you and the Eze Tech review team can see them. Never upload bank details here.</Body>
-      <Body muted>Proof you can work in Canada or the USA: passport, citizenship card, permanent resident card, work permit, or green card.</Body>
+      <Title>{t('Documents')}</Title>
+      <Body muted>{t('Photos or PDFs, kept private: only you and the Eze Tech review team can see them. Never upload bank details here.')}</Body>
+      <Body muted>{t('Proof you can work in Canada or the USA: passport, citizenship card, permanent resident card, work permit, or green card.')}</Body>
       {profile.missing_documents.length > 0 && (
-        <Body>You can send your profile now, but we can only approve you once you add {profile.missing_documents.join(' and ')}.</Body>
+        <Body>{t('You can send your profile now, but we can only approve you once you add {docs}.', { docs: profile.missing_documents.map((m) => t(m)).join(t(' and ')) })}</Body>
       )}
       {profile.documents.map((d) => (
         <View key={d.id} style={{ backgroundColor: BRAND.surface, borderRadius: 12, padding: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flex: 1 }}>
-            <Text style={{ fontWeight: '600' }}>{DOCUMENT_KINDS.find((k) => k.kind === d.kind)?.label.replace(' (required)', '') ?? d.kind}</Text>
+            <Text style={{ fontWeight: '600' }}>{t(DOCUMENT_KINDS.find((k) => k.kind === d.kind)?.label ?? d.kind).replace(t(' (required)'), '')}</Text>
             <Text style={{ color: d.status === 'accepted' ? BRAND.green : d.status === 'rejected' ? BRAND.danger : BRAND.muted }}>
-              {d.status === 'accepted' ? 'Accepted' : d.status === 'rejected' ? 'Rejected' : 'Waiting for review'}{d.file_name ? ` · ${d.file_name}` : ''}
+              {d.status === 'accepted' ? t('Accepted') : d.status === 'rejected' ? t('Rejected') : t('Waiting for review')}{d.file_name ? ` · ${d.file_name}` : ''}
             </Text>
           </View>
-          {d.status !== 'accepted' && <Small label="Remove" onPress={() => run(`rm-${d.id}`, () => removeDocument(d.id))} />}
+          {d.status !== 'accepted' && <Small label={t('Remove')} onPress={() => run(`rm-${d.id}`, () => removeDocument(d.id))} />}
         </View>
       ))}
       {DOCUMENT_KINDS.map((k) => (
-        <Button key={k.kind} label={`Add: ${k.label}`} variant="secondary" busy={busy === k.kind}
+        <Button key={k.kind} label={t('Add: {doc}', { doc: t(k.label) })} variant="secondary" busy={busy === k.kind}
           onPress={() => run(k.kind, () => pickAndUploadDocument(k.kind))} />
       ))}
 
       {profile.status !== 'approved' && profile.status !== 'suspended' && (
-        <Button label={profile.submitted_at && profile.status === 'pending_review' ? 'Send again for review' : 'Send for review'} busy={busy === 'submit'}
+        <Button label={profile.submitted_at && profile.status === 'pending_review' ? t('Send again for review') : t('Send for review')} busy={busy === 'submit'}
           onPress={() => run('submit', async () => { await save(); await api.technician.submitForReview(); }, 'Sent! We will let you know once you are approved.')} />
       )}
-      <Title>Account</Title>
+      <Title>{t('Language')}</Title>
+      <LanguagePicker />
+      <Title>{t('Account')}</Title>
       <Button
-        label="Delete my account"
+        label={t('Delete my account')}
         variant="danger"
         busy={busy === 'delete'}
         onPress={() =>
           Alert.alert(
-            'Delete your account?',
-            'Your profile, skills, documents and contact details are erased and you are signed out. Past jobs and earnings records are kept without your name because tax law requires it. This cannot be undone.',
+            t('Delete your account?'),
+            t('Your profile, skills, documents and contact details are erased and you are signed out. Past jobs and earnings records are kept without your name because tax law requires it. This cannot be undone.'),
             [
-              { text: 'Keep my account', style: 'cancel' },
+              { text: t('Keep my account'), style: 'cancel' },
               {
-                text: 'Delete',
+                text: t('Delete'),
                 style: 'destructive',
                 onPress: async () => {
                   setBusy('delete');
@@ -163,7 +166,7 @@ export default function Profile() {
                     await api.me.deleteAccount();
                     await supabase.auth.signOut();
                   } catch (e) {
-                    Alert.alert('Something went wrong', (e as Error).message);
+                    Alert.alert(t('Something went wrong'), (e as Error).message);
                     setBusy(null);
                   }
                 },
