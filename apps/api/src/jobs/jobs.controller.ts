@@ -31,6 +31,8 @@ const Pick = z.object({ technicianId: z.uuid() });
 const Cancel = z.object({ reason: z.string().max(500).optional() });
 const Review = z.object({ rating: z.number().int().min(1).max(5), comment: z.string().trim().max(1000).optional() });
 const SetStatus = z.object({ status: z.enum(JOB_STATUSES) });
+const SendMessage = z.object({ body: z.string().trim().min(1).max(2000) });
+const MessagesQuery = z.object({ after: z.coerce.number().int().min(0).optional() });
 
 @Controller()
 export class CatalogController {
@@ -109,5 +111,17 @@ export class JobsController {
   @Post(':id/status')
   setStatus(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Body() body: unknown) {
     return this.jobs.setStatus(id, parse(SetStatus, body).status, user);
+  }
+
+  /** Chat with the other person on the job. `after` = last message id the app has, to fetch only new ones. */
+  @Get(':id/messages')
+  messages(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Query() query: unknown) {
+    return this.jobs.messages(id, user, parse(MessagesQuery, query).after);
+  }
+
+  @Post(':id/messages')
+  @Roles('customer', 'technician')
+  sendMessage(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Body() body: unknown) {
+    return this.jobs.sendMessage(id, user, parse(SendMessage, body).body);
   }
 }

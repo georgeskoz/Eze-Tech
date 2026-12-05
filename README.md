@@ -95,6 +95,11 @@ dispatch worker also need the service role key and a direct database URL, which 
 - The AI only turns on when the server has `ANTHROPIC_API_KEY` set; without it the app says the helper is unavailable and the customer picks a service as usual. Model: `AI_MODEL` (default `claude-opus-5-5`).
 - Limits per customer: `AI_LIMIT_PER_HOUR` (10) and `AI_LIMIT_PER_DAY` (30). Usage counts (tokens only) are kept in `ai_requests`; the problem text is never stored or logged by the AI step.
 
+## Chat, jobs board and customers
+
+- Customer and technician can message each other while the technician is on the job (accepted until the customer confirms). The other person gets a push with a short preview; tapping it opens the chat. Chat closes when the job ends.
+- Admin portal: **Jobs** board (live now, needs attention, all; search; refreshes every 10 seconds), a page per job with the timeline, technicians rung, the chat (read-only) and buttons to cancel or confirm the job; **Customers** list with job counts and block/unblock (logged in the audit log).
+
 ## Placeholders to decide (search for `TODO(georges)`)
 
 - Which cities open first (seeded: Ottawa, Gatineau, Montreal, Toronto, Los Angeles, plus Canada and US country prices).

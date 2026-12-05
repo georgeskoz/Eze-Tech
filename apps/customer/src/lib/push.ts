@@ -1,5 +1,7 @@
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
+import { router } from 'expo-router';
+import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { api } from '@/lib/supabase';
 
@@ -38,4 +40,24 @@ export async function unregisterPush() {
   if (!registeredToken) return;
   await api.devices.remove(registeredToken).catch(() => {});
   registeredToken = null;
+}
+
+/** Tapping a notification opens the right screen: a chat message opens the chat, anything else opens the job. */
+export function usePushTaps(signedIn: boolean) {
+  useEffect(() => {
+    if (!signedIn || Platform.OS === 'web') return;
+    const open = (data: Record<string, unknown> | undefined) => {
+      const jobId = typeof data?.jobId === 'string' ? data.jobId : null;
+      if (!jobId) return;
+      if (data?.type === 'chat') router.push({ pathname: '/chat/[id]', params: { id: jobId } });
+      else router.push({ pathname: '/job/[id]', params: { id: jobId } });
+    };
+    const last = Notifications.getLastNotificationResponse();
+    if (last) {
+      Notifications.clearLastNotificationResponse();
+      open(last.notification.request.content.data);
+    }
+    const sub = Notifications.addNotificationResponseReceivedListener((r) => open(r.notification.request.content.data));
+    return () => sub.remove();
+  }, [signedIn]);
 }

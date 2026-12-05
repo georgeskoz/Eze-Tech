@@ -1,5 +1,6 @@
 import type { ActiveJob, JobStatus } from '@eze/client';
 import { BRAND, formatPrice } from '@eze/client';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Linking, Platform, Text, View } from 'react-native';
 import { api } from '@/lib/supabase';
@@ -79,6 +80,11 @@ export function ActiveJobCard({ job, onChange }: { job: ActiveJob; onChange: () 
       {job.delivery_mode === 'onsite' && ['accepted', 'en_route'].includes(job.status) && (
         <Button label="Directions" variant="secondary" onPress={() => openMaps(job)} />
       )}
+      <Button
+        label={`Message ${job.customer_first_name ?? 'the customer'}`}
+        variant="secondary"
+        onPress={() => router.push({ pathname: '/chat/[id]', params: { id: job.id, name: job.customer_first_name ?? '' } })}
+      />
       {step && <Button label={step.label} busy={busy} onPress={() => run(() => api.jobs.setStatus(job.id, step.to))} />}
       {job.status === 'pending_completion' && <Body muted>The customer has been asked to confirm. You'll be notified.</Body>}
       {['accepted', 'en_route', 'arrived'].includes(job.status) && <Button label="Cancel job" variant="danger" busy={busy} onPress={cancel} />}

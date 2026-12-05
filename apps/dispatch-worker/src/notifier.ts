@@ -13,6 +13,14 @@ export interface Notifier {
   technicianRung(jobId: string, outcome: Extract<DispatchOutcome, { kind: 'rang' }>): Promise<void>;
   /** Every job status change (eze_job_event channel), whoever caused it: worker, API or database timers. */
   jobEvent(event: JobEvent): Promise<void>;
+  /** A chat message on a job (eze_job_message channel): tell the other person. */
+  jobMessage(event: JobMessageEvent): Promise<void>;
+}
+
+export interface JobMessageEvent {
+  job_id: string;
+  message_id: number;
+  sender_id: string;
 }
 
 export class LogNotifier implements Notifier {
@@ -21,6 +29,9 @@ export class LogNotifier implements Notifier {
   }
   async jobEvent(e: JobEvent) {
     console.log(JSON.stringify({ evt: 'job_event', ...e }));
+  }
+  async jobMessage(e: JobMessageEvent) {
+    console.log(JSON.stringify({ evt: 'job_message', job_id: e.job_id, message_id: e.message_id }));
   }
 }
 
@@ -98,6 +109,27 @@ export class PushNotifier implements Notifier {
       ttl: Math.max(1, Math.round((new Date(o.expires_at).getTime() - Date.now()) / 1000)),
       categoryId: 'job_offer',
     }, 'ring');
+  }
+
+  /** Chat: push the other person a preview of the message. The text goes to their phone only, never to our logs. */
+  async jobMessage(e: JobMessageEvent) {
+    const [m] = await this.sql<{ body: string; customer_id: string; assigned_technician_id: string | null; title: string; sender_name: string | null }[]>`
+      select m.body, j.customer_id, j.assigned_technician_id, j.title,
+             nullif(split_part(coalesce(p.full_name, ''), ' ', 1), '') as sender_name
+      from public.job_messages m join public.jobs j on j.id = m.job_id left join public.profiles p on p.id = m.sender_id
+      where m.id = ${e.message_id} and m.job_id = ${e.job_id}::uuid`;
+    if (!m) return;
+    const fromCustomer = e.sender_id === m.customer_id;
+    const to = fromCustomer ? m.assigned_technician_id : m.customer_id;
+    if (!to) return;
+    const preview = m.body.length > 140 ? `${m.body.slice(0, 139)}…` : m.body;
+    await this.deliver(to, fromCustomer ? 'technician' : 'customer', {
+      title: fromCustomer ? `${m.sender_name ?? 'Your customer'} · ${m.title}` : `${m.sender_name ?? 'Your technician'} (Eze-Tech)`,
+      body: preview,
+      data: { type: 'chat', jobId: e.job_id },
+      sound: 'default',
+      priority: 'high',
+    }, 'chat');
   }
 
   async jobEvent(e: JobEvent) {
