@@ -10,7 +10,12 @@
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_B3iwxLkuuXVW3TtpZp5vjQ_-10Z-BdP",
         "EXPO_PUBLIC_API_URL": "https://eze-api.onrender.com"
       },
-      "image": "latest"
+      "android": {
+        "image": "latest"
+      },
+      "ios": {
+        "image": "latest"
+      }
     },
     "preview": {
       "extends": "base",
