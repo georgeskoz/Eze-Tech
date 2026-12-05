@@ -1,0 +1,73 @@
+# Render Blueprint: puts the Eze-Tech server online (render.com > New > Blueprint > this repository).
+# Secrets (sync: false) are typed into Render's own screen when the Blueprint is created; they never go in git or chat.
+# Region ohio is next to the Supabase database (us-east-2).
+services:
+  # The API the apps and the admin talk to. Always on (starter plan) so payments, webhooks and the retry sweep keep running.
+  - type: web
+    name: eze-api
+    runtime: node
+    plan: starter
+    region: ohio
+    buildCommand: pnpm install --frozen-lockfile && pnpm turbo run build --filter=@eze/api...
+    startCommand: node apps/api/dist/main.js
+    healthCheckPath: /health
+    autoDeploy: true
+    buildFilter:
+      paths: [apps/api/**, packages/**, pnpm-lock.yaml, render.yaml]
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: NODE_ENV, value: production }
+      - { key: SUPABASE_URL, value: https://fwmtyvobwfjlapxuydkv.supabase.co }
+      # Supabase > Connect > "Session pooler" connection string (with your database password).
+      - { key: DATABASE_URL, sync: false }
+      # Supabase > Project settings > API keys > service_role (secret). Lets "delete my account" remove sign-ins and files.
+      - { key: SUPABASE_SERVICE_ROLE_KEY, sync: false }
+      # The admin portal's address, e.g. https://eze-admin.onrender.com
+      - { key: ADMIN_ORIGIN, sync: false }
+      # This API's own address, e.g. https://eze-api.onrender.com
+      - { key: PUBLIC_API_URL, sync: false }
+      # AI helper: Google Gemini for now (free key from aistudio.google.com/apikey).
+      - { key: AI_PROVIDER, value: gemini }
+      - { key: GEMINI_API_KEY, sync: false }
+      # Stripe TEST keys first (sk_test_..., pk_test_..., whsec_...).
+      - { key: STRIPE_SECRET_KEY, sync: false }
+      - { key: STRIPE_PUBLISHABLE_KEY, sync: false }
+      - { key: STRIPE_WEBHOOK_SECRET, sync: false }
+
+  # Rings technicians and sends notifications. Background workers have no free plan.
+  - type: worker
+    name: eze-dispatch
+    runtime: node
+    plan: starter
+    region: ohio
+    buildCommand: pnpm install --frozen-lockfile && pnpm turbo run build --filter=@eze/dispatch-worker...
+    startCommand: node apps/dispatch-worker/dist/main.js
+    autoDeploy: true
+    buildFilter:
+      paths: [apps/dispatch-worker/**, packages/**, pnpm-lock.yaml, render.yaml]
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: NODE_ENV, value: production }
+      # Same "Session pooler" string as the API (it needs a session connection to listen for new jobs).
+      - { key: DATABASE_URL, sync: false }
+      # Optional until the Expo account exists; pushes are simply not delivered without app builds.
+      - { key: EXPO_ACCESS_TOKEN, sync: false }
+
+  # Admin portal. Free plan: it sleeps when nobody uses it and takes about a minute to wake up.
+  - type: web
+    name: eze-admin
+    runtime: node
+    plan: free
+    region: ohio
+    buildCommand: pnpm install --frozen-lockfile && pnpm turbo run build --filter=@eze/admin...
+    startCommand: pnpm --filter @eze/admin start
+    autoDeploy: true
+    buildFilter:
+      paths: [apps/admin/**, packages/**, pnpm-lock.yaml, render.yaml]
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: NEXT_PUBLIC_SUPABASE_URL, value: https://fwmtyvobwfjlapxuydkv.supabase.co }
+      # Public (publishable) key: safe to share, the database's own rules decide what it can see.
+      - { key: NEXT_PUBLIC_SUPABASE_ANON_KEY, value: sb_publishable_B3iwxLkuuXVW3TtpZp5vjQ_-10Z-BdP }
+      # The API's address, e.g. https://eze-api.onrender.com
+      - { key: NEXT_PUBLIC_API_URL, sync: false }

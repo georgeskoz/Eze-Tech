@@ -1,0 +1,512 @@
+import type { DeliveryMode, JobStatus, MatchMode } from '@eze/shared';
+import type { InvoiceRow } from './invoice.js';
+import { i18n, locale, t } from './i18n.js';
+export type { DeliveryMode, JobStatus, MatchMode } from '@eze/shared';
+export * from './invoice.js';
+export * from './i18n.js';
+
+/** Brand colours carried over from the 2019 apps. */
+export const BRAND = {
+  yellow: '#EFCE2D',
+  green: '#4B9745',
+  ink: '#1C1C1E',
+  muted: '#6B7280',
+  surface: '#FFFFFF',
+  background: '#F7F7F5',
+  danger: '#C2410C',
+} as const;
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public body?: unknown) {
+    super(message);
+  }
+}
+
+export interface Service {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  priceCents: number;
+  currency: string;
+  deliveryModes: DeliveryMode[];
+  estimatedMinutes: number | null;
+}
+export interface Category {
+  id: string;
+  slug: string;
+  name: string;
+  icon: string | null;
+  services: Service[];
+}
+
+export interface Market {
+  id: string;
+  slug: string;
+  name: string;
+  kind: 'city' | 'country';
+  country_code: string;
+  region: string | null;
+  currency: string;
+}
+export interface Catalog {
+  /** null when Eze-Tech doesn't operate where the customer is yet */
+  market: Market | null;
+  categories: Category[];
+  /** Sales taxes added on top of the flat price here, e.g. GST 5 + QST 9.975 */
+  taxes: { name: string; rate: string | number }[];
+}
+
+export interface LegalDocument {
+  id: string;
+  kind: 'terms_customer' | 'terms_technician' | 'privacy';
+  language: string;
+  version: string;
+  title: string;
+  url: string | null;
+}
+
+export interface Organization {
+  id: string;
+  legal_name: string;
+  role: 'owner' | 'member';
+  can_request: boolean;
+}
+
+export const formatPrice = (cents: number | null | undefined, currency = 'cad') =>
+  cents == null ? '' : new Intl.NumberFormat(locale(), { style: 'currency', currency: currency.toUpperCase(), maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
+
+export interface Job {
+  id: string;
+  status: JobStatus;
+  match_mode: MatchMode;
+  delivery_mode: DeliveryMode;
+  service_id: string | null;
+  price_cents: number | null;
+  currency: string;
+  payment_status: string;
+  title: string;
+  description: string | null;
+  assigned_technician_id: string | null;
+  lat: number | null;
+  lng: number | null;
+  /** The customer already rated this job. */
+  has_review: boolean;
+  created_at: string;
+}
+
+/** What the customer sees about their technician. live is only set while an on-site tech is on the way. */
+export interface Tracking {
+  technician: { id: string; name: string | null; avatarUrl: string | null; ratingAvg: number | null; ratingCount: number; jobsCompleted: number } | null;
+  live: { lat: number; lng: number; distanceKm: number | null; etaMinutes: number | null; updatedAt: string } | null;
+}
+
+/** The technician's job in progress. */
+export interface ActiveJob {
+  id: string;
+  status: JobStatus;
+  title: string;
+  description: string | null;
+  ai_summary: string | null;
+  delivery_mode: DeliveryMode;
+  address_text: string | null;
+  lat: number | null;
+  lng: number | null;
+  price_cents: number | null;
+  currency: string;
+  payout_cents: number | null;
+  customer_first_name: string | null;
+  business_name: string | null;
+}
+
+/** What the AI helper suggests before booking. */
+export interface TriageSuggestion {
+  summary: string;
+  self_help_steps: string[];
+  service_slug: string | null;
+  delivery_mode: DeliveryMode | null;
+  safety_warning: string | null;
+  service: { id: string; slug: string; name: string; priceCents: number | null; currency: string | null; deliveryModes: DeliveryMode[] } | null;
+}
+
+export type DocumentKind = 'government_id' | 'certification' | 'insurance' | 'police_check' | 'other';
+export type TechnicianStatus = 'pending_review' | 'approved' | 'suspended' | 'rejected';
+
+export interface SkillCategory {
+  id: string;
+  slug: string;
+  name: string;
+  skills: { id: string; slug: string; name: string }[];
+}
+
+/** A technician's profile as they (or an admin) see it, with skills, documents and review status. */
+export interface TechnicianProfile {
+  id: string;
+  status: TechnicianStatus;
+  full_name: string | null;
+  phone: string | null;
+  email: string | null;
+  bio: string | null;
+  offers_onsite: boolean;
+  offers_remote: boolean;
+  service_radius_km: number;
+  submitted_at: string | null;
+  review_note: string | null;
+  rating_avg: number | null;
+  rating_count: number;
+  jobs_completed: number;
+  is_online: boolean;
+  created_at: string;
+  skills: { skill_id: string; slug: string; name: string; category: string; proficiency: number; verified: boolean }[];
+  /** Required documents still missing before an admin can approve (plain-language list). */
+  missing_documents: string[];
+  documents: { id: string; kind: DocumentKind; file_name: string | null; storage_path: string; status: 'submitted' | 'accepted' | 'rejected'; reviewer_note: string | null; created_at: string }[];
+}
+
+export interface TechnicianProfileInput {
+  fullName: string;
+  bio?: string;
+  offersOnsite: boolean;
+  offersRemote: boolean;
+  serviceRadiusKm: number;
+  skills: { skillId: string; proficiency: number }[];
+}
+
+export const DOCUMENT_KINDS: { kind: DocumentKind; label: string }[] = [
+  { kind: 'government_id', label: 'Government ID showing you can work in Canada or the USA (required)' },
+  { kind: 'certification', label: 'Certification or diploma' },
+  { kind: 'insurance', label: 'Liability insurance' },
+  { kind: 'police_check', label: 'Police background check (required)' },
+  { kind: 'other', label: 'Other' },
+];
+
+export interface TechnicianHistoryItem {
+  id: string;
+  status: JobStatus;
+  title: string;
+  delivery_mode: DeliveryMode;
+  completed_at: string | null;
+  currency: string;
+  payout_cents: number | null;
+  rating: number | null;
+}
+
+export interface Candidate {
+  technicianId: string;
+  name: string | null;
+  etaMinutes: number;
+  /** null for remote support */
+  distanceKm: number | null;
+  ratingAvg: number | null;
+  ratingCount: number;
+  priceCents: number | null;
+  matchScore: number;
+}
+
+export interface CurrentOffer {
+  id: string;
+  job_id: string;
+  expires_at: string;
+  eta_minutes: number | null;
+  distance_m: number | null;
+  title: string;
+  description: string | null;
+  address_text: string | null;
+  delivery_mode: DeliveryMode;
+  price_cents: number | null;
+  currency: string;
+  ai_summary?: string | null;
+  /** What the technician earns from this job (their share of the pre-tax price). */
+  payout_cents: number | null;
+}
+
+export interface ChatMessage {
+  id: number;
+  sender_id: string;
+  sender_role: 'customer' | 'technician';
+  body: string;
+  created_at: string;
+  mine: boolean;
+}
+export interface ChatThread {
+  canSend: boolean;
+  messages: ChatMessage[];
+}
+export type AdminJobsView = 'active' | 'attention' | 'all';
+export interface AdminJobRow {
+  id: string;
+  title: string;
+  status: JobStatus;
+  delivery_mode: DeliveryMode;
+  match_mode: MatchMode;
+  price_cents: number | null;
+  currency: string;
+  payment_status: string;
+  created_at: string;
+  updated_at: string;
+  offer_attempts: number;
+  address_text: string | null;
+  market: string | null;
+  customer_name: string | null;
+  technician_name: string | null;
+  stuck: boolean;
+  message_count: number;
+}
+interface Person { id: string; name: string | null; email: string | null; phone: string | null }
+export interface AdminJobDetail extends Omit<AdminJobRow, 'customer_name' | 'technician_name' | 'stuck' | 'message_count'> {
+  description: string | null;
+  ai_summary: string | null;
+  cancel_reason: string | null;
+  cancelled_by_name: string | null;
+  service: string | null;
+  customer: Person;
+  technician: Person | null;
+  history: { from_status: JobStatus | null; to_status: JobStatus; created_at: string; actor: string | null; note: string | null }[];
+  offers: { status: string; created_at: string; eta_minutes: number | null; technician: string | null }[];
+  messages: { id: number; body: string; created_at: string; sender: string | null; sender_role: 'customer' | 'technician' }[];
+  review: { rating: number; comment: string | null; created_at: string } | null;
+}
+export interface AdminCustomerRow {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  phone: string | null;
+  is_blocked: boolean;
+  created_at: string;
+  jobs: number;
+  completed: number;
+  cancelled: number;
+  last_job_at: string | null;
+}
+
+export const DISPUTE_REASONS = {
+  not_fixed: 'The problem is not fixed',
+  damage: 'Something was damaged',
+  overcharged: 'I was charged the wrong amount',
+  no_show: 'Nobody showed up / customer was not there',
+  behaviour: 'Unprofessional behaviour',
+  other: 'Something else',
+} as const;
+export type DisputeReason = keyof typeof DISPUTE_REASONS;
+export type DisputeOutcome = 'refund_full' | 'refund_partial' | 'no_refund' | 'other';
+export interface Dispute {
+  id: string;
+  opener_role: 'customer' | 'technician';
+  reason: DisputeReason;
+  details: string;
+  status: 'open' | 'resolved';
+  outcome: DisputeOutcome | null;
+  refund_cents: number | null;
+  refund_status: 'none' | 'pending' | 'done' | 'failed';
+  refund_error?: string | null;
+  resolution_note: string | null;
+  created_at: string;
+  resolved_at: string | null;
+}
+export interface AdminDispute extends Dispute {
+  job_id: string;
+  job_title: string;
+  job_status: JobStatus;
+  price_cents: number | null;
+  currency: string;
+  opened_by_name: string | null;
+  resolved_by_name: string | null;
+}
+export interface MyProfile {
+  id: string;
+  role: 'customer' | 'technician' | 'admin';
+  full_name: string | null;
+  phone: string | null;
+  email: string | null;
+  locale: 'en' | 'fr';
+  created_at: string;
+}
+export interface SavedAddress {
+  id: string;
+  label: string | null;
+  address_text: string;
+  lat: number;
+  lng: number;
+}
+
+/** What the app needs to hold the total on the customer's card with Stripe's card form (PaymentSheet). */
+export type PaymentPrep =
+  | { enabled: false; subtotal: number; tax: number; total: number; currency: string }
+  | { enabled: true; alreadyAuthorized: true; subtotal: number; tax: number; total: number; currency: string }
+  | {
+      enabled: true;
+      alreadyAuthorized: false;
+      subtotal: number;
+      tax: number;
+      total: number;
+      currency: string;
+      publishableKey: string;
+      customerId: string;
+      customerSessionClientSecret: string;
+      paymentIntentClientSecret: string;
+      paymentIntentId: string;
+    };
+export type PaymentStatus = 'requires_payment' | 'authorized' | 'captured' | 'released' | 'failed' | 'refunded' | 'partially_refunded';
+export interface PaymentSummary {
+  enabled: boolean;
+  status: PaymentStatus;
+  total_cents: number | null;
+  tax_cents: number | null;
+  currency: string | null;
+  refunded_cents: number;
+  payout_cents?: number | null;
+  payout_status?: 'none' | 'waiting' | 'done' | 'failed';
+  payout_reversed_cents?: number;
+}
+export interface PayoutStatus {
+  enabled: boolean;
+  started: boolean;
+  ready: boolean;
+  requirementsDue: boolean;
+  waiting_cents: number;
+  waiting_jobs: number;
+}
+export interface AdminPaymentRow {
+  job_id: string;
+  title: string;
+  job_status: JobStatus;
+  status: PaymentStatus;
+  amount_cents: number;
+  tax_cents: number;
+  currency: string;
+  refunded_cents: number;
+  transfer_status: 'none' | 'waiting' | 'done' | 'failed';
+  transfer_amount_cents: number | null;
+  transfer_reversed_cents: number;
+  last_error: string | null;
+  updated_at: string;
+  customer_name: string | null;
+  technician_name: string | null;
+  payouts_ready: boolean | null;
+}
+
+/** Typed client for the Eze-Tech API. getToken returns the Supabase access token of the signed-in user. */
+export function createApi(baseUrl: string, getToken: () => Promise<string | null>) {
+  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const token = await getToken();
+    const res = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : null;
+    // Server messages are in English; show them in the app's language when we have a translation.
+    if (!res.ok) throw new ApiError(res.status, t(String(data?.message ?? res.statusText)), data);
+    return data as T;
+  }
+
+  return {
+    health: () => call<{ ok: boolean }>('GET', '/health'),
+    skills: () => call<SkillCategory[]>('GET', `/skills?lang=${i18n.get()}`),
+    assist: {
+      triage: (input: { description: string; lat: number; lng: number; countryCode?: string; language?: 'en' | 'fr' }) =>
+        call<TriageSuggestion>('POST', '/assist/triage', input),
+    },
+    catalog: (where: { lat: number; lng: number; countryCode?: string; regionCode?: string }) =>
+      call<Catalog>('GET', `/catalog?lat=${where.lat}&lng=${where.lng}${where.countryCode ? `&country=${where.countryCode}` : ''}${where.regionCode ? `&region=${encodeURIComponent(where.regionCode)}` : ''}&lang=${i18n.get()}`),
+    legal: {
+      current: (audience: 'customer' | 'technician', language: 'en' | 'fr' = 'en') =>
+        call<LegalDocument[]>('GET', `/legal/current?audience=${audience}&language=${language}`),
+      status: () => call<{ accepted: boolean }>('GET', '/legal/status'),
+      accept: (documentIds: string[]) => call<{ accepted: number }>('POST', '/legal/accept', { documentIds }),
+    },
+    organizations: {
+      mine: () => call<Organization[]>('GET', '/organizations/mine'),
+      create: (input: { legalName: string; billingEmail?: string; phone?: string; addressText?: string; gstNumber?: string; qstNumber?: string; countryCode?: string; regionCode?: string }) =>
+        call<{ id: string }>('POST', '/organizations', input),
+      addContact: (orgId: string, input: { email?: string; phone?: string; fullName?: string; jobTitle?: string }) =>
+        call<{ added: boolean; invited: boolean }>('POST', `/organizations/${orgId}/contacts`, input),
+    },
+    invoices: {
+      list: () => call<{ id: string; number: string; job_id: string; issued_at: string; currency: string; total_cents: number; status: string }[]>('GET', '/invoices'),
+      forJob: (jobId: string) => call<InvoiceRow>('GET', `/jobs/${jobId}/invoice`),
+    },
+    jobs: {
+      create: (input: { serviceId: string; deliveryMode: DeliveryMode; description?: string; lat: number; lng: number; countryCode?: string; regionCode?: string; organizationId?: string; addressText?: string; matchMode: MatchMode; aiSummary?: string; aiSelfHelpShown?: boolean }) =>
+        call<Job>('POST', '/jobs', input),
+      get: (id: string) => call<Job>('GET', `/jobs/${id}`),
+      submit: (id: string) => call<{ job: Job; dispatch: string }>('POST', `/jobs/${id}/submit`),
+      /** Hold the total on the customer's card before sending the request (card only, charged when the job is done). */
+      preparePayment: (id: string) => call<PaymentPrep>('POST', `/jobs/${id}/payment`),
+      checkPayment: (id: string) => call<{ status: PaymentStatus | 'off' | null }>('POST', `/jobs/${id}/payment/check`),
+      payment: (id: string) => call<PaymentSummary>('GET', `/jobs/${id}/payment`),
+      candidates: (id: string) => call<Candidate[]>('GET', `/jobs/${id}/candidates`),
+      pick: (id: string, technicianId: string) => call<{ offerId: string; expiresAt: string }>('POST', `/jobs/${id}/pick`, { technicianId }),
+      cancel: (id: string, reason?: string) => call<Job>('POST', `/jobs/${id}/cancel`, { reason }),
+      setStatus: (id: string, status: JobStatus) => call<Job>('POST', `/jobs/${id}/status`, { status }),
+      tracking: (id: string) => call<Tracking>('GET', `/jobs/${id}/tracking`),
+      review: (id: string, rating: number, comment?: string) => call<Job>('POST', `/jobs/${id}/review`, { rating, comment }),
+      disputes: (id: string) => call<Dispute[]>('GET', `/jobs/${id}/disputes`),
+      reportProblem: (id: string, reason: DisputeReason, details: string) => call<Dispute>('POST', `/jobs/${id}/disputes`, { reason, details }),
+      messages: (id: string, after?: number) => call<ChatThread>('GET', `/jobs/${id}/messages${after ? `?after=${after}` : ''}`),
+      sendMessage: (id: string, body: string) => call<ChatMessage>('POST', `/jobs/${id}/messages`, { body }),
+    },
+    me: {
+      get: () => call<MyProfile>('GET', '/me'),
+      update: (input: { fullName?: string; locale?: 'en' | 'fr' }) => call<MyProfile>('PUT', '/me', input),
+      addresses: () => call<SavedAddress[]>('GET', '/me/addresses'),
+      addAddress: (input: { label?: string; addressText: string; lat: number; lng: number }) => call<SavedAddress>('POST', '/me/addresses', input),
+      removeAddress: (id: string) => call<{ removed: boolean }>('DELETE', `/me/addresses/${id}`),
+      /** Deletes the account for good. Job and invoice records are kept without the name (tax law). */
+      deleteAccount: () => call<{ deleted: boolean }>('DELETE', '/me'),
+    },
+    devices: {
+      register: (input: { token: string; platform: 'ios' | 'android' | 'web'; app: 'customer' | 'technician'; ringCapable?: boolean }) =>
+        call<{ registered: boolean }>('POST', '/devices', input),
+      remove: (token: string) => call<{ removed: boolean }>('DELETE', `/devices/${encodeURIComponent(token)}`),
+    },
+    offers: {
+      accept: (id: string) => call<{ accepted: boolean; jobId: string }>('POST', `/offers/${id}/accept`),
+      decline: (id: string, reason?: string) => call<{ declined: boolean }>('POST', `/offers/${id}/decline`, { reason }),
+    },
+    technician: {
+      me: () => call<Record<string, unknown>>('GET', '/technicians/me'),
+      currentOffer: () => call<CurrentOffer | null>('GET', '/technicians/me/offers/current'),
+      setOnline: (online: boolean) => call<{ online: boolean }>('POST', '/technicians/me/online', { online }),
+      setLocation: (lat: number, lng: number) => call<{ ok: true }>('POST', '/technicians/me/location', { lat, lng }),
+      /** Empty object when there is no active job. */
+      activeJob: async () => {
+        const j = await call<ActiveJob | Record<string, never> | null>('GET', '/technicians/me/jobs/active');
+        return j && 'id' in j ? (j as ActiveJob) : null;
+      },
+      history: () => call<TechnicianHistoryItem[]>('GET', '/technicians/me/jobs/history'),
+      profile: () => call<TechnicianProfile>('GET', '/technicians/me/profile'),
+      saveProfile: (input: TechnicianProfileInput) => call<TechnicianProfile>('PUT', '/technicians/me/profile', input),
+      addDocument: (input: { kind: DocumentKind; storagePath: string; fileName?: string }) => call<{ id: string }>('POST', '/technicians/me/documents', input),
+      removeDocument: (id: string) => call<{ removed: boolean; storagePath: string }>('DELETE', `/technicians/me/documents/${id}`),
+      submitForReview: () => call<TechnicianProfile>('POST', '/technicians/me/submit'),
+      payouts: () => call<PayoutStatus>('GET', '/payouts'),
+      /** Stripe-hosted payout setup page; open it in the phone's browser, not inside the app. */
+      payoutSetup: (country: 'CA' | 'US') => call<{ url: string }>('POST', '/payouts/setup', { country }),
+      payoutDashboard: () => call<{ url: string }>('POST', '/payouts/dashboard'),
+    },
+    admin: {
+      technicians: (status?: TechnicianStatus) => call<TechnicianProfile[]>('GET', `/technicians${status ? `?status=${status}` : ''}`),
+      approve: (id: string) => call<{ approved: boolean }>('POST', `/technicians/${id}/approve`),
+      reject: (id: string, note: string) => call<TechnicianProfile>('POST', `/technicians/${id}/reject`, { note }),
+      suspend: (id: string, note: string) => call<TechnicianProfile>('POST', `/technicians/${id}/suspend`, { note }),
+      jobs: (view: AdminJobsView = 'active', q?: string) =>
+        call<AdminJobRow[]>('GET', `/admin/jobs?view=${view}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
+      job: (id: string) => call<AdminJobDetail>('GET', `/admin/jobs/${id}`),
+      cancelJob: (id: string, reason: string) => call<Job>('POST', `/jobs/${id}/cancel`, { reason }),
+      disputes: (status: 'open' | 'resolved' = 'open') => call<AdminDispute[]>('GET', `/admin/disputes?status=${status}`),
+      resolveDispute: (id: string, input: { outcome: DisputeOutcome; refundCents?: number; note: string }) =>
+        call<Dispute>('POST', `/admin/disputes/${id}/resolve`, input),
+      customers: (q?: string) => call<AdminCustomerRow[]>('GET', `/admin/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+      payments: (view: 'attention' | 'all' = 'attention') => call<AdminPaymentRow[]>('GET', `/admin/payments?view=${view}`),
+      retryPayments: () => call<{ released: number; captured: number; paid: number; refunded: number }>('POST', '/admin/payments/retry'),
+      blockCustomer: (id: string, blocked: boolean, note?: string) =>
+        call<{ id: string; is_blocked: boolean }>('POST', `/admin/customers/${id}/block`, { blocked, note }),
+    },
+  };
+}
+export type EzeApi = ReturnType<typeof createApi>;

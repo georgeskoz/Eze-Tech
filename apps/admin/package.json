@@ -1,0 +1,25 @@
+{
+  "name": "@eze/admin",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 3001",
+    "build": "next build",
+    "start": "next start --port ${PORT:-3001}",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@eze/client": "workspace:*",
+    "@eze/shared": "workspace:*",
+    "@supabase/supabase-js": "^2.120.0",
+    "next": "^16.5.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
+    "typescript": "^5.9.3"
+  }
+}
