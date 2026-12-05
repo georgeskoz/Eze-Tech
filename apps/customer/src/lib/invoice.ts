@@ -1,4 +1,4 @@
-import { renderInvoiceHtml } from '@eze/client';
+import { renderInvoiceHtml, t } from '@eze/client';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { api } from './supabase';
@@ -13,5 +13,5 @@ export async function printInvoice(jobId: string) {
 export async function shareInvoice(jobId: string) {
   const inv = await api.invoices.forJob(jobId);
   const { uri } = await Print.printToFileAsync({ html: renderInvoiceHtml(inv) });
-  await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: `Invoice ${inv.number}`, UTI: 'com.adobe.pdf' });
+  await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: t('Invoice {number}', { number: inv.number }), UTI: 'com.adobe.pdf' });
 }

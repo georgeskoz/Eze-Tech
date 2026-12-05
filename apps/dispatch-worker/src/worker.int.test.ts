@@ -107,4 +107,20 @@ describe.skipIf(!url)('dispatch worker pushes', () => {
     await new Promise((r) => setTimeout(r, 150));
     expect(sent.slice(before).filter((m) => m.data?.type === 'chat')).toHaveLength(1);
   });
+
+  it('speaks French to people whose account is in French, with the French service name', async () => {
+    const job4 = '00000000-0000-4000-8000-00000000e0b4';
+    await sql`update profiles set locale = 'fr' where id = ${cust}`;
+    const [svc] = await sql<{ id: string; name: string }[]>`select id, name from services where slug = 'printer-setup'`;
+    await sql`insert into jobs (id, customer_id, title, service_id, location, status, match_mode, assigned_technician_id)
+      values (${job4}, ${cust}, ${svc!.name}, ${svc!.id}, 'SRID=4326;POINT(-73.5674 45.5019)'::geography, 'accepted', 'customer_pick', ${tech})`;
+    const before = sent.length;
+    await sql`update jobs set status = 'en_route' where id = ${job4}`;
+    await sql`update jobs set status = 'arrived' where id = ${job4}`;
+    const enRoute = await waitFor(() => sent.slice(before).find((m) => m.data?.jobId === job4 && m.data?.status === 'en_route'));
+    expect(enRoute.title).toBe('Alex est en route');
+    const arrived = await waitFor(() => sent.slice(before).find((m) => m.data?.jobId === job4 && m.data?.status === 'arrived'));
+    expect(arrived).toMatchObject({ title: 'Alex est arrivé', body: "Installation d'imprimante" });
+    await sql`update profiles set locale = 'en' where id = ${cust}`;
+  });
 });

@@ -107,6 +107,13 @@ dispatch worker also need the service role key and a direct database URL, which 
 - **My account** (customer app): name, saved addresses (the phone finds them on the map), delete account. On-site requests now ask for the address (prefilled from the phone; add apartment or buzzer). Technicians can delete their account from their profile.
 - Deleting an account erases name, email, phone, addresses, documents and devices, and blocks the sign-in. Jobs, invoices and payments are kept without the name (tax records). With `SUPABASE_SERVICE_ROLE_KEY` set on the server, the sign-in and private document files are also removed from Supabase.
 
+## French (Quebec)
+
+- Both apps are in English and Quebec French. They start in the phone's language; people can switch in My account (customer) or My profile (technician). The choice is saved to the account so notifications arrive in the same language.
+- App text: English strings are wrapped in `t('...')`; the French is in `packages/client/src/fr.ts`. `pnpm --filter @eze/shared test` fails if a string has no French or a `{placeholder}` doesn't match.
+- Service, category and skill names have French versions (`name_fr`, `description_fr`), edited in the admin's Services & prices. Notifications (`apps/dispatch-worker/src/push-text.ts`) and invoices are in French too (TPS/TVQ/TVH).
+- Not translated yet: the admin portal (English only), and a few error messages that come from the server.
+
 ## Placeholders to decide (search for `TODO(georges)`)
 
 - Which cities open first (seeded: Ottawa, Gatineau, Montreal, Toronto, Los Angeles, plus Canada and US country prices).

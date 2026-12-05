@@ -1,4 +1,4 @@
-import { BRAND } from '@eze/client';
+import { BRAND, t } from '@eze/client';
 import { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { api } from '@/lib/supabase';
@@ -16,7 +16,7 @@ export function RateTechnician({ jobId, name, onDone }: { jobId: string; name: s
       await api.jobs.review(jobId, stars, comment.trim() || undefined);
       onDone();
     } catch (e) {
-      Alert.alert('Could not save your rating', (e as Error).message);
+      Alert.alert(t('Could not save your rating'), (e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -24,18 +24,18 @@ export function RateTechnician({ jobId, name, onDone }: { jobId: string; name: s
 
   return (
     <View style={{ gap: 10 }}>
-      <Body>How did {name ?? 'your technician'} do?</Body>
+      <Body>{t('How did {name} do?', { name: name ?? t('your technician') })}</Body>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {[1, 2, 3, 4, 5].map((n) => (
-          <Pressable key={n} onPress={() => setStars(n)} accessibilityRole="button" accessibilityLabel={`${n} star${n > 1 ? 's' : ''}`} hitSlop={6}>
+          <Pressable key={n} onPress={() => setStars(n)} accessibilityRole="button" accessibilityLabel={n > 1 ? t('{n} stars', { n }) : t('1 star')} hitSlop={6}>
             <Text style={{ fontSize: 36, color: n <= stars ? BRAND.yellow : '#D0D0CA' }}>★</Text>
           </Pressable>
         ))}
       </View>
       {stars > 0 && (
         <>
-          <Field placeholder="Anything to add? (optional)" value={comment} onChangeText={setComment} multiline maxLength={1000} />
-          <Button label="Send rating" busy={busy} onPress={submit} />
+          <Field placeholder={t('Anything to add? (optional)')} value={comment} onChangeText={setComment} multiline maxLength={1000} />
+          <Button label={t('Send rating')} busy={busy} onPress={submit} />
         </>
       )}
     </View>

@@ -1,5 +1,5 @@
 import type { Candidate, Job, Tracking } from '@eze/client';
-import { BRAND, formatPrice } from '@eze/client';
+import { BRAND, formatPrice, t } from '@eze/client';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, Text, View } from 'react-native';
@@ -41,8 +41,8 @@ export default function JobScreen() {
   // While the technician drives over, refresh their distance every 15 seconds.
   useEffect(() => {
     if (!job || job.delivery_mode !== 'onsite' || !['accepted', 'en_route'].includes(job.status)) return;
-    const t = setInterval(() => void api.jobs.tracking(id).then(setTracking).catch(() => {}), 15_000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => void api.jobs.tracking(id).then(setTracking).catch(() => {}), 15_000);
+    return () => clearInterval(timer);
   }, [id, job]);
 
   async function act(key: string, fn: () => Promise<unknown>) {
@@ -50,7 +50,7 @@ export default function JobScreen() {
     try {
       await fn();
     } catch (e) {
-      Alert.alert('Something went wrong', (e as Error).message);
+      Alert.alert(t('Something went wrong'), (e as Error).message);
     } finally {
       setBusy(null);
       await refresh().catch(() => {});
@@ -58,7 +58,7 @@ export default function JobScreen() {
   }
 
   useEffect(() => {
-    refresh().catch((e) => Alert.alert('Error', e.message));
+    refresh().catch((e) => Alert.alert(t('Error'), e.message));
     // Live updates: job status changes and offers on this job (RLS limits rows to this customer).
     const ch = supabase
       .channel(`job-${id}`)
@@ -74,65 +74,65 @@ export default function JobScreen() {
       await api.jobs.pick(id, c.technicianId);
       await refresh();
     } catch (e) {
-      Alert.alert('Not available', (e as Error).message);
+      Alert.alert(t('Not available'), (e as Error).message);
       await refresh();
     } finally {
       setBusy(null);
     }
   }
 
-  if (!job) return <Screen><Body muted>Loading…</Body></Screen>;
+  if (!job) return <Screen><Body muted>{t('Loading…')}</Body></Screen>;
   return (
     <Screen>
       <Stack.Screen options={{ title: job.title }} />
-      <Title>{STATUS_TEXT[job.status] ?? job.status}</Title>
+      <Title>{STATUS_TEXT[job.status] ? t(STATUS_TEXT[job.status]!) : job.status}</Title>
       <Body muted>
-        {job.delivery_mode === 'remote' ? 'Remote support' : 'On-site visit'} · {formatPrice(job.price_cents, job.currency)} flat price, paid by card in the app
+        {job.delivery_mode === 'remote' ? t('Remote support') : t('On-site visit')} · {t('{price} flat price, paid by card in the app', { price: formatPrice(job.price_cents, job.currency) })}
       </Body>
       <TechnicianCard job={job} tracking={tracking} />
       {job.assigned_technician_id && ['accepted', 'en_route', 'arrived', 'in_progress', 'pending_completion'].includes(job.status) && (
         <Button
-          label={`Message ${tracking?.technician?.name ?? 'your technician'}`}
+          label={t('Message {name}', { name: tracking?.technician?.name ?? t('your technician') })}
           variant="secondary"
           onPress={() => router.push({ pathname: '/chat/[id]', params: { id, name: tracking?.technician?.name ?? '' } })}
         />
       )}
-      {candidates.length > 0 && <Body muted>Pick a technician. They have 30 seconds to accept.</Body>}
+      {candidates.length > 0 && <Body muted>{t('Pick a technician. They have 30 seconds to accept.')}</Body>}
       <FlatList
         data={candidates}
         keyExtractor={(c) => c.technicianId}
         contentContainerStyle={{ gap: 10 }}
         renderItem={({ item }) => (
           <Pressable onPress={() => pick(item)} disabled={!!busy} style={{ backgroundColor: BRAND.surface, borderRadius: 14, padding: 14, gap: 4, opacity: busy && busy !== item.technicianId ? 0.5 : 1 }}>
-            <Text style={{ fontSize: 17, fontWeight: '600' }}>{item.name ?? 'Technician'}</Text>
+            <Text style={{ fontSize: 17, fontWeight: '600' }}>{item.name ?? t('Technician')}</Text>
             <View style={{ flexDirection: 'row', gap: 12 }}>
-              <Text>★ {item.ratingAvg?.toFixed(1) ?? 'New'} ({item.ratingCount})</Text>
-              <Text>{item.distanceKm == null ? 'Remote' : `${item.etaMinutes} min away`}</Text>
+              <Text>★ {item.ratingAvg?.toFixed(1) ?? t('New')} ({item.ratingCount})</Text>
+              <Text>{item.distanceKm == null ? t('Remote') : t('{n} min away', { n: item.etaMinutes })}</Text>
               <Text>{formatPrice(item.priceCents, job.currency)}</Text>
             </View>
-            <Text style={{ color: BRAND.green }}>{item.matchScore}% match</Text>
+            <Text style={{ color: BRAND.green }}>{t('{n}% match', { n: item.matchScore })}</Text>
           </Pressable>
         )}
       />
       {['completed', 'paid', 'reviewed'].includes(job.status) && (
         <>
-          <Button label="Email or share invoice" onPress={() => shareInvoice(id).catch((e) => Alert.alert('Invoice', e.message))} />
-          <Button label="Print invoice" variant="secondary" onPress={() => printInvoice(id).catch((e) => Alert.alert('Invoice', e.message))} />
+          <Button label={t('Email or share invoice')} onPress={() => shareInvoice(id).catch((e) => Alert.alert(t('Invoice'), e.message))} />
+          <Button label={t('Print invoice')} variant="secondary" onPress={() => printInvoice(id).catch((e) => Alert.alert(t('Invoice'), e.message))} />
         </>
       )}
       {['completed', 'paid'].includes(job.status) && !job.has_review && tracking?.technician && (
         <RateTechnician jobId={id} name={tracking.technician.name} onDone={() => void refresh()} />
       )}
-      {job.has_review && <Body muted>Thanks for your rating!</Body>}
+      {job.has_review && <Body muted>{t('Thanks for your rating!')}</Body>}
       {job.status === 'pending_completion' && (
         <>
-          <Button label="Yes, everything works" busy={busy === 'confirm'} onPress={() => act('confirm', () => api.jobs.setStatus(id, 'completed'))} />
-          <Button label="Not finished yet" variant="secondary" busy={busy === 'reopen'} onPress={() => act('reopen', () => api.jobs.setStatus(id, 'in_progress'))} />
+          <Button label={t('Yes, everything works')} busy={busy === 'confirm'} onPress={() => act('confirm', () => api.jobs.setStatus(id, 'completed'))} />
+          <Button label={t('Not finished yet')} variant="secondary" busy={busy === 'reopen'} onPress={() => act('reopen', () => api.jobs.setStatus(id, 'in_progress'))} />
         </>
       )}
       {job.assigned_technician_id && ['completed', 'paid', 'cancelled'].includes(job.status) && <ReportProblem jobId={id} currency={job.currency} />}
       {['draft', 'searching', 'offered', 'accepted', 'en_route', 'arrived'].includes(job.status) && (
-        <Button label="Cancel request" variant="secondary" busy={busy === 'cancel'} onPress={() => act('cancel', () => api.jobs.cancel(id))} />
+        <Button label={t('Cancel request')} variant="secondary" busy={busy === 'cancel'} onPress={() => act('cancel', () => api.jobs.cancel(id))} />
       )}
     </Screen>
   );

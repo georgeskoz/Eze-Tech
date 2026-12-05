@@ -1,6 +1,7 @@
 import type { DocumentKind } from '@eze/client';
 import * as DocumentPicker from 'expo-document-picker';
 import { api, supabase } from '@/lib/supabase';
+import { t } from '@eze/client';
 
 const BUCKET = 'technician-documents';
 
@@ -12,10 +13,10 @@ export async function pickAndUploadDocument(kind: DocumentKind): Promise<boolean
   const picked = await DocumentPicker.getDocumentAsync({ type: ['image/*', 'application/pdf'], copyToCacheDirectory: true, multiple: false });
   if (picked.canceled || !picked.assets[0]) return false;
   const file = picked.assets[0];
-  if (file.size != null && file.size > 10 * 1024 * 1024) throw new Error('Please choose a file under 10 MB.');
+  if (file.size != null && file.size > 10 * 1024 * 1024) throw new Error(t('Please choose a file under 10 MB.'));
 
   const { data: user } = await supabase.auth.getUser();
-  if (!user.user) throw new Error('Please sign in again.');
+  if (!user.user) throw new Error(t('Please sign in again.'));
   const ext = (file.name.split('.').pop() ?? 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'jpg';
   const path = `${user.user.id}/${kind}-${Date.now()}.${ext}`;
 

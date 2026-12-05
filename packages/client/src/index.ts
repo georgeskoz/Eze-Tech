@@ -1,7 +1,9 @@
 import type { DeliveryMode, JobStatus, MatchMode } from '@eze/shared';
 import type { InvoiceRow } from './invoice.js';
+import { i18n, locale } from './i18n.js';
 export type { DeliveryMode, JobStatus, MatchMode } from '@eze/shared';
 export * from './invoice.js';
+export * from './i18n.js';
 
 /** Brand colours carried over from the 2019 apps. */
 export const BRAND = {
@@ -72,7 +74,7 @@ export interface Organization {
 }
 
 export const formatPrice = (cents: number | null | undefined, currency = 'cad') =>
-  cents == null ? '' : new Intl.NumberFormat('en-CA', { style: 'currency', currency: currency.toUpperCase(), maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
+  cents == null ? '' : new Intl.NumberFormat(locale(), { style: 'currency', currency: currency.toUpperCase(), maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
 
 export interface Job {
   id: string;
@@ -346,13 +348,13 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
 
   return {
     health: () => call<{ ok: boolean }>('GET', '/health'),
-    skills: () => call<SkillCategory[]>('GET', '/skills'),
+    skills: () => call<SkillCategory[]>('GET', `/skills?lang=${i18n.get()}`),
     assist: {
       triage: (input: { description: string; lat: number; lng: number; countryCode?: string; language?: 'en' | 'fr' }) =>
         call<TriageSuggestion>('POST', '/assist/triage', input),
     },
     catalog: (where: { lat: number; lng: number; countryCode?: string; regionCode?: string }) =>
-      call<Catalog>('GET', `/catalog?lat=${where.lat}&lng=${where.lng}${where.countryCode ? `&country=${where.countryCode}` : ''}${where.regionCode ? `&region=${encodeURIComponent(where.regionCode)}` : ''}`),
+      call<Catalog>('GET', `/catalog?lat=${where.lat}&lng=${where.lng}${where.countryCode ? `&country=${where.countryCode}` : ''}${where.regionCode ? `&region=${encodeURIComponent(where.regionCode)}` : ''}&lang=${i18n.get()}`),
     legal: {
       current: (audience: 'customer' | 'technician', language: 'en' | 'fr' = 'en') =>
         call<LegalDocument[]>('GET', `/legal/current?audience=${audience}&language=${language}`),
@@ -388,7 +390,7 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     },
     me: {
       get: () => call<MyProfile>('GET', '/me'),
-      update: (input: { fullName: string; locale?: 'en' | 'fr' }) => call<MyProfile>('PUT', '/me', input),
+      update: (input: { fullName?: string; locale?: 'en' | 'fr' }) => call<MyProfile>('PUT', '/me', input),
       addresses: () => call<SavedAddress[]>('GET', '/me/addresses'),
       addAddress: (input: { label?: string; addressText: string; lat: number; lng: number }) => call<SavedAddress>('POST', '/me/addresses', input),
       removeAddress: (id: string) => call<{ removed: boolean }>('DELETE', `/me/addresses/${id}`),

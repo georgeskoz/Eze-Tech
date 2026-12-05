@@ -1,9 +1,10 @@
 import type { SavedAddress } from '@eze/client';
-import { BRAND } from '@eze/client';
+import { BRAND, t } from '@eze/client';
 import * as Location from 'expo-location';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { LanguagePicker } from '@/lib/i18n';
 import { unregisterPush } from '@/lib/push';
 import { api, supabase } from '@/lib/supabase';
 import { Body, Button, Field, Screen, Title } from '@/lib/ui';
@@ -22,7 +23,7 @@ export default function Account() {
     setAddresses(list);
   }, []);
   useEffect(() => {
-    load().catch((e) => Alert.alert('Account', e.message));
+    load().catch((e) => Alert.alert(t('My account'), e.message));
   }, [load]);
 
   async function run(key: string, fn: () => Promise<unknown>) {
@@ -30,7 +31,7 @@ export default function Account() {
     try {
       await fn();
     } catch (e) {
-      Alert.alert('Something went wrong', (e as Error).message);
+      Alert.alert(t('Something went wrong'), (e as Error).message);
     } finally {
       setBusy(null);
     }
@@ -38,15 +39,15 @@ export default function Account() {
 
   const saveName = () => run('name', async () => {
     await api.me.update({ fullName: name.trim() });
-    Alert.alert('Saved', 'Your name was updated.');
+    Alert.alert(t('Saved'), t('Your name was updated.'));
   });
 
   // The phone finds the address on the map (no extra service needed); the customer keeps the apartment/buzzer details.
   const addAddress = () => run('add', async () => {
     const text = addressText.trim();
-    if (text.length < 5) throw new Error('Please type the full address.');
+    if (text.length < 5) throw new Error(t('Please type the full address.'));
     const [hit] = await Location.geocodeAsync(text).catch(() => []);
-    if (!hit) throw new Error("We couldn't find that address. Check the street and city.");
+    if (!hit) throw new Error(t("We couldn't find that address. Check the street and city."));
     await api.me.addAddress({ label: label.trim() || undefined, addressText: text, lat: hit.latitude, lng: hit.longitude });
     setLabel('');
     setAddressText('');
@@ -55,12 +56,12 @@ export default function Account() {
 
   function confirmDelete() {
     Alert.alert(
-      'Delete your account?',
-      'Your name, email, phone and saved addresses are erased and you are signed out. Past invoices are kept without your name because tax law requires it. This cannot be undone.',
+      t('Delete your account?'),
+      t('Your name, email, phone and saved addresses are erased and you are signed out. Past invoices are kept without your name because tax law requires it. This cannot be undone.'),
       [
-        { text: 'Keep my account', style: 'cancel' },
+        { text: t('Keep my account'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: t('Delete'),
           style: 'destructive',
           onPress: () => void run('delete', async () => {
             await unregisterPush();
@@ -74,33 +75,35 @@ export default function Account() {
 
   return (
     <Screen>
-      <Stack.Screen options={{ title: 'My account' }} />
+      <Stack.Screen options={{ title: t('My account') }} />
       <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 40 }}>
-        <Title>My account</Title>
-        <Body muted>Your name</Body>
-        <Field value={name} onChangeText={setName} placeholder="Full name" autoComplete="name" />
-        <Button label="Save name" onPress={saveName} busy={busy === 'name'} />
+        <Title>{t('My account')}</Title>
+        <Body muted>{t('Your name')}</Body>
+        <Field value={name} onChangeText={setName} placeholder={t('Full name')} autoComplete="name" />
+        <Button label={t('Save name')} onPress={saveName} busy={busy === 'name'} />
 
-        <Title>Saved addresses</Title>
-        {addresses.length === 0 && <Body muted>Save your home or office to book faster.</Body>}
+        <Title>{t('Saved addresses')}</Title>
+        {addresses.length === 0 && <Body muted>{t('Save your home or office to book faster.')}</Body>}
         {addresses.map((a) => (
           <View key={a.id} style={{ backgroundColor: BRAND.surface, borderRadius: 14, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <View style={{ flex: 1 }}>
-              <Text style={{ fontWeight: '600' }}>{a.label ?? 'Address'}</Text>
+              <Text style={{ fontWeight: '600' }}>{a.label ?? t('Address')}</Text>
               <Body muted>{a.address_text}</Body>
             </View>
             <Pressable accessibilityRole="button" onPress={() => void run(a.id, async () => { await api.me.removeAddress(a.id); await load(); })}>
-              <Text style={{ color: BRAND.danger }}>Remove</Text>
+              <Text style={{ color: BRAND.danger }}>{t('Remove')}</Text>
             </Pressable>
           </View>
         ))}
-        <Field value={label} onChangeText={setLabel} placeholder="Name (Home, Office…)" maxLength={40} />
-        <Field value={addressText} onChangeText={setAddressText} placeholder="Street, city, apartment or buzzer" autoComplete="street-address" />
-        <Button label="Save address" variant="secondary" onPress={addAddress} busy={busy === 'add'} />
+        <Field value={label} onChangeText={setLabel} placeholder={t('Name (Home, Office…)')} maxLength={40} />
+        <Field value={addressText} onChangeText={setAddressText} placeholder={t('Street, city, apartment or buzzer')} autoComplete="street-address" />
+        <Button label={t('Save address')} variant="secondary" onPress={addAddress} busy={busy === 'add'} />
 
-        <Title>Account</Title>
-        <Button label="Sign out" variant="secondary" onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
-        <Button label="Delete my account" variant="danger" onPress={confirmDelete} busy={busy === 'delete'} />
+        <Title>{t('Language')}</Title>
+        <LanguagePicker />
+        <Title>{t('Account')}</Title>
+        <Button label={t('Sign out')} variant="secondary" onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
+        <Button label={t('Delete my account')} variant="danger" onPress={confirmDelete} busy={busy === 'delete'} />
       </ScrollView>
     </Screen>
   );

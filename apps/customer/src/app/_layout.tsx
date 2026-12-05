@@ -1,7 +1,9 @@
 import { BRAND } from '@eze/client';
 import { Redirect, Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
+import { initLang, useLang, useSyncLangToAccount } from '@/lib/i18n';
 import { usePushTaps } from '@/lib/push';
 import { useSession } from '@/lib/useSession';
 
@@ -9,7 +11,13 @@ export default function RootLayout() {
   const session = useSession();
   const segments = useSegments();
   usePushTaps(!!session);
-  if (session === undefined) {
+  const [langReady, setLangReady] = useState(false);
+  useEffect(() => {
+    void initLang().finally(() => setLangReady(true));
+  }, []);
+  const lang = useLang();
+  useSyncLangToAccount(!!session);
+  if (session === undefined || !langReady) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
         <ActivityIndicator color={BRAND.green} />
@@ -22,7 +30,8 @@ export default function RootLayout() {
   return (
     <>
       <StatusBar style="dark" />
-      <Stack screenOptions={{ headerTintColor: BRAND.ink, headerStyle: { backgroundColor: BRAND.background } }} />
+      {/* Changing the language rebuilds the screens so every label switches at once. */}
+      <Stack key={lang} screenOptions={{ headerTintColor: BRAND.ink, headerStyle: { backgroundColor: BRAND.background } }} />
     </>
   );
 }

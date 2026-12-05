@@ -26,7 +26,9 @@ const Where = z.object({
   lng: z.coerce.number().min(-180).max(180),
   country: z.string().length(2).optional(),
   region: z.string().max(10).optional(),
+  lang: z.enum(['en', 'fr']).default('en'),
 });
+const LangQuery = z.object({ lang: z.enum(['en', 'fr']).default('en') });
 const Pick = z.object({ technicianId: z.uuid() });
 const Cancel = z.object({ reason: z.string().max(500).optional() });
 const Review = z.object({ rating: z.number().int().min(1).max(5), comment: z.string().trim().max(1000).optional() });
@@ -45,15 +47,15 @@ export class CatalogController {
   @Get('catalog')
   @Public()
   catalog(@Query() query: unknown) {
-    const { lat, lng, country, region } = parse(Where, query);
-    return this.jobs.catalog(lat, lng, country, region);
+    const { lat, lng, country, region, lang } = parse(Where, query);
+    return this.jobs.catalog(lat, lng, country, region, lang);
   }
 
   /** All active skills grouped by category, for the technician sign-up screen. */
   @Get('skills')
   @Public()
-  skills() {
-    return this.jobs.skills();
+  skills(@Query() query: unknown) {
+    return this.jobs.skills(parse(LangQuery, query).lang);
   }
 }
 

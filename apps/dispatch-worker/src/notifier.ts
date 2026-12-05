@@ -1,5 +1,6 @@
 import type { DispatchOutcome, Sql } from '@eze/db';
 import type { PushMessage, PushSender } from './push.js';
+import { money, tr, type Lang } from './push-text.js';
 
 export interface JobEvent {
   job_id: string;
@@ -35,10 +36,6 @@ export class LogNotifier implements Notifier {
   }
 }
 
-function money(cents: number | null, currency: string) {
-  if (cents == null) return '';
-  return new Intl.NumberFormat('en-CA', { style: 'currency', currency: currency.toUpperCase(), currencyDisplay: 'narrowSymbol' }).format(cents / 100);
-}
 
 interface JobInfo {
   id: string;
@@ -50,6 +47,8 @@ interface JobInfo {
   currency: string;
   payout_cents: number | null;
   tech_first_name: string | null;
+  /** The job title in French when it is a catalog service with a French name. */
+  title_fr: string;
 }
 
 /**
@@ -66,17 +65,22 @@ export class PushNotifier implements Notifier {
     const [j] = await this.sql<JobInfo[]>`
       select j.id, j.title, j.customer_id, j.assigned_technician_id, j.cancelled_by, j.delivery_mode, j.currency,
              round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int as payout_cents,
-             nullif(split_part(coalesce(p.full_name, ''), ' ', 1), '') as tech_first_name
+             nullif(split_part(coalesce(p.full_name, ''), ' ', 1), '') as tech_first_name,
+             case when j.title = s.name then coalesce(s.name_fr, j.title) else j.title end as title_fr
       from public.jobs j left join public.profiles p on p.id = j.assigned_technician_id
+      left join public.services s on s.id = j.service_id
       where j.id = ${jobId}::uuid`;
     return j;
   }
 
-  private async deliver(userId: string, app: 'customer' | 'technician', msg: Omit<PushMessage, 'to'>, kind: string) {
-    const rows = await this.sql<{ token: string }[]>`
-      select token from public.device_tokens where user_id = ${userId}::uuid and app = ${app}`;
+  /** Sends to every phone of this person for this app, in the language of their account. */
+  private async deliver(userId: string, app: 'customer' | 'technician', build: (lang: Lang) => Omit<PushMessage, 'to'>, kind: string) {
+    const rows = await this.sql<{ token: string; locale: string | null }[]>`
+      select d.token, p.locale from public.device_tokens d left join public.profiles p on p.id = d.user_id
+      where d.user_id = ${userId}::uuid and d.app = ${app}`;
     const tokens = rows.map((r) => r.token);
     if (tokens.length === 0) return;
+    const msg = build(rows[0]!.locale === 'fr' ? 'fr' : 'en');
     try {
       const tickets = await this.send(tokens.map((to) => ({ ...msg, to })));
       const dead = tokens.filter((_, i) => tickets[i]?.details?.error === 'DeviceNotRegistered');
@@ -97,10 +101,12 @@ export class PushNotifier implements Notifier {
       select id, technician_id, eta_minutes, expires_at from public.job_offers
       where job_id = ${job.id}::uuid and status = 'ringing' and expires_at > now()`;
     if (!o) return;
-    const where = job.delivery_mode === 'remote' ? 'Remote support' : o.eta_minutes != null ? `${o.eta_minutes} min away` : 'Nearby';
-    await this.deliver(o.technician_id, 'technician', {
-      title: `New job: ${job.title}`,
-      body: `You earn ${money(job.payout_cents, job.currency)} · ${where} · 30 seconds to accept`,
+    await this.deliver(o.technician_id, 'technician', (lang) => ({
+      title: tr(lang, 'New job: {title}', { title: lang === 'fr' ? job.title_fr : job.title }),
+      body: tr(lang, 'You earn {amount} · {where} · 30 seconds to accept', {
+        amount: money(job.payout_cents, job.currency, lang),
+        where: job.delivery_mode === 'remote' ? tr(lang, 'Remote support') : o.eta_minutes != null ? tr(lang, '{n} min away', { n: o.eta_minutes }) : tr(lang, 'Nearby'),
+      }),
       data: { type: 'offer', offerId: o.id, jobId: job.id, expiresAt: o.expires_at },
       sound: 'default',
       channelId: 'ring',
@@ -108,7 +114,7 @@ export class PushNotifier implements Notifier {
       interruptionLevel: 'time-sensitive',
       ttl: Math.max(1, Math.round((new Date(o.expires_at).getTime() - Date.now()) / 1000)),
       categoryId: 'job_offer',
-    }, 'ring');
+    }), 'ring');
   }
 
   /** Chat: push the other person a preview of the message. The text goes to their phone only, never to our logs. */
@@ -123,53 +129,59 @@ export class PushNotifier implements Notifier {
     const to = fromCustomer ? m.assigned_technician_id : m.customer_id;
     if (!to) return;
     const preview = m.body.length > 140 ? `${m.body.slice(0, 139)}…` : m.body;
-    await this.deliver(to, fromCustomer ? 'technician' : 'customer', {
-      title: fromCustomer ? `${m.sender_name ?? 'Your customer'} · ${m.title}` : `${m.sender_name ?? 'Your technician'} (Eze-Tech)`,
+    await this.deliver(to, fromCustomer ? 'technician' : 'customer', (lang) => ({
+      title: fromCustomer ? `${m.sender_name ?? tr(lang, 'Your customer')} · ${m.title}` : `${m.sender_name ?? tr(lang, 'Your technician')} (Eze-Tech)`,
       body: preview,
       data: { type: 'chat', jobId: e.job_id },
       sound: 'default',
       priority: 'high',
-    }, 'chat');
+    }), 'chat');
   }
 
   async jobEvent(e: JobEvent) {
     const job = await this.job(e.job_id);
     if (!job) return;
-    const name = job.tech_first_name ?? 'Your technician';
     const data = { type: 'job', jobId: job.id, status: e.to };
-    const toCustomer = (title: string, body: string) =>
-      this.deliver(job.customer_id, 'customer', { title, body, data, sound: 'default', priority: 'high' }, `customer_${e.to}`);
-    const toTech = (title: string, body: string) =>
-      job.assigned_technician_id
-        ? this.deliver(job.assigned_technician_id, 'technician', { title, body, data, sound: 'default', priority: 'high' }, `tech_${e.to}`)
+    type Text = (lang: Lang, name: string, title: string) => [title: string, body: string];
+    const send = (userId: string | null, app: 'customer' | 'technician', text: Text) =>
+      userId
+        ? this.deliver(userId, app, (lang) => {
+            const [title, body] = text(lang, job.tech_first_name ?? tr(lang, 'Your technician'), lang === 'fr' ? job.title_fr : job.title);
+            return { title, body, data, sound: 'default', priority: 'high' };
+          }, `${app === 'customer' ? 'customer' : 'tech'}_${e.to}`)
         : Promise.resolve();
+    const toCustomer = (text: Text) => send(job.customer_id, 'customer', text);
+    const toTech = (text: Text) => send(job.assigned_technician_id, 'technician', text);
 
     switch (e.to) {
       case 'offered':
         return this.ring(job);
       case 'accepted':
-        return toCustomer(`${name} accepted your request`, job.delivery_mode === 'remote' ? `${name} will connect with you shortly.` : `${name} will head your way soon.`);
+        return toCustomer((l, name) => [
+          tr(l, '{name} accepted your request', { name }),
+          tr(l, job.delivery_mode === 'remote' ? '{name} will connect with you shortly.' : '{name} will head your way soon.', { name }),
+        ]);
       case 'en_route':
-        return toCustomer(`${name} is on the way`, 'Open the app to see how far away they are.');
+        return toCustomer((l, name) => [tr(l, '{name} is on the way', { name }), tr(l, 'Open the app to see how far away they are.')]);
       case 'arrived':
-        return toCustomer(`${name} has arrived`, job.title);
+        return toCustomer((l, name, title) => [tr(l, '{name} has arrived', { name }), title]);
       case 'pending_completion':
-        return toCustomer('Is everything working?', `${name} marked "${job.title}" as done. Please confirm in the app.`);
+        return toCustomer((l, name, title) => [tr(l, 'Is everything working?'), tr(l, '{name} marked "{title}" as done. Please confirm in the app.', { name, title })]);
       case 'in_progress':
-        if (e.from === 'pending_completion') return toTech('The customer says it is not finished yet', job.title);
+        if (e.from === 'pending_completion') return toTech((l, _n, title) => [tr(l, 'The customer says it is not finished yet'), title]);
         return;
       case 'completed':
-        await toTech('Job confirmed', `${job.title}: you earned ${money(job.payout_cents, job.currency)}.`);
-        return toCustomer('Thanks! Your invoice is ready', `You can share or print it from the app. Please rate ${name}.`);
+        await toTech((l, _n, title) => [tr(l, 'Job confirmed'), tr(l, '{title}: you earned {amount}.', { title, amount: money(job.payout_cents, job.currency, l) })]);
+        return toCustomer((l, name) => [tr(l, 'Thanks! Your invoice is ready'), tr(l, 'You can share or print it from the app. Please rate {name}.', { name })]);
       case 'expired':
-        return toCustomer('No technician was available', 'Sorry, nobody nearby could take it. Please try again in a few minutes.');
+        return toCustomer((l) => [tr(l, 'No technician was available'), tr(l, 'Sorry, nobody nearby could take it. Please try again in a few minutes.')]);
       case 'cancelled':
         if (job.cancelled_by && job.cancelled_by === job.assigned_technician_id) {
-          return toCustomer('Your technician had to cancel', 'Please request help again and we will find someone else.');
+          return toCustomer((l) => [tr(l, 'Your technician had to cancel'), tr(l, 'Please request help again and we will find someone else.')]);
         }
-        if (job.cancelled_by === job.customer_id) return toTech('Job cancelled', `The customer cancelled "${job.title}".`);
-        await toTech('Job cancelled', job.title);
-        return toCustomer('Your request was cancelled', job.title);
+        if (job.cancelled_by === job.customer_id) return toTech((l, _n, title) => [tr(l, 'Job cancelled'), tr(l, 'The customer cancelled "{title}".', { title })]);
+        await toTech((l, _n, title) => [tr(l, 'Job cancelled'), title]);
+        return toCustomer((l, _n, title) => [tr(l, 'Your request was cancelled'), title]);
       default:
         return;
     }
