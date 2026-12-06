@@ -1,20 +1,30 @@
-import type { ActiveJob, CurrentOffer } from '@eze/client';
-import { BRAND, formatPrice, t } from '@eze/client';
+import type { ActiveJob, CurrentOffer, TechnicianStats } from '@eze/client';
+import { formatPrice, t } from '@eze/client';
 import * as Location from 'expo-location';
-import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Switch, Text, View } from 'react-native';
+import { Alert, Pressable, Switch, Text, View } from 'react-native';
 import { ActiveJobCard } from '@/lib/ActiveJobCard';
-import { registerForPush, unregisterPush } from '@/lib/push';
+import { registerForPush } from '@/lib/push';
 import { api, supabase } from '@/lib/supabase';
 import { useCountdown } from '@/lib/useCountdown';
 import { useTermsGate } from '@/lib/useTermsGate';
-import { Body, Button, Screen, Title } from '@/lib/ui';
+import { Avatar, Body, Button, Card, Icon, Page, Stars, Subtitle, UI } from '@/lib/ui';
+
+/** One number on the home screen (old "Completed work" / "Jobs in progress" boxes). */
+function Stat({ icon, value, label, onPress }: { icon: Parameters<typeof Icon>[0]['name']; value: string; label: string; onPress?: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} disabled={!onPress} style={{ flex: 1, minWidth: '45%', backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1, borderColor: UI.line, padding: 14, gap: 6 }}>
+      <Icon name={icon} color={UI.greenDark} />
+      <Text style={{ fontSize: 22, fontWeight: '800', color: UI.ink }}>{value}</Text>
+      <Text style={{ color: UI.muted }}>{label}</Text>
+    </Pressable>
+  );
+}
 
 /**
- * Technician home: go online, share location, answer a ringing job within 30 seconds (push + in-app countdown), then
- * work the job step by step. TODO: background location task, Android full-screen ring (needs the user's permission),
- * iOS Live Activity countdown, onboarding and document upload.
+ * Technician home (old "Home"): photo, name and stars, the online switch, a ringing job to answer within 30 seconds
+ * (push + in-app countdown), the job in progress, and numbers: jobs done, in progress, earned this week, waiting payout.
  */
 export default function Home() {
   useTermsGate();
@@ -22,6 +32,7 @@ export default function Home() {
   const [offer, setOffer] = useState<CurrentOffer | null>(null);
   const [job, setJob] = useState<ActiveJob | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [stats, setStats] = useState<TechnicianStats | null>(null);
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const watcher = useRef<Location.LocationSubscription | null>(null);
@@ -37,7 +48,9 @@ export default function Home() {
   useFocusEffect(
     useCallback(() => {
       api.technician.profile().then((p) => setStatus(p.status)).catch(() => {});
-    }, []),
+      api.technician.stats().then(setStats).catch(() => {});
+      loadJob().catch(() => {});
+    }, [loadJob]),
   );
 
   useEffect(() => {
@@ -130,28 +143,37 @@ export default function Home() {
     }
   }
 
+  const cur = stats?.currency ?? 'cad';
   return (
-    <Screen>
-      <Stack.Screen options={{ title: 'Eze Tech Pro' }} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Title>{online ? t('You are online') : t('You are offline')}</Title>
-        <Switch value={online} onValueChange={toggleOnline} disabled={busy} trackColor={{ true: BRAND.green }} />
+    <Page tab>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <Avatar name={stats?.full_name} size={60} />
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={{ fontSize: 22, fontWeight: '800', color: UI.ink }}>{stats?.full_name ?? 'Eze Tech Pro'}</Text>
+          {stats && <Stars avg={stats.rating_avg} count={stats.rating_count} />}
+        </View>
       </View>
-      <Body muted>{online ? t('Nearby requests will ring here.') : t('Go online to start receiving requests.')}</Body>
+
+      <Card tone={online ? 'green' : undefined} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Icon name={online ? 'radio' : 'moon-outline'} size={26} color={online ? UI.greenDark : UI.muted} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 18, fontWeight: '800', color: UI.ink }}>{online ? t('You are online') : t('You are offline')}</Text>
+          <Body muted>{online ? t('Nearby requests will ring here.') : t('Go online to start receiving requests.')}</Body>
+        </View>
+        <Switch value={online} onValueChange={toggleOnline} disabled={busy} trackColor={{ true: UI.green }} />
+      </Card>
 
       {status && status !== 'approved' && (
-        <View style={{ backgroundColor: BRAND.yellow, borderRadius: 14, padding: 14, gap: 8 }}>
-          <Text style={{ fontWeight: '700' }}>
+        <Card tone="yellow">
+          <Text style={{ fontWeight: '700', color: UI.ink }}>
             {status === 'rejected' ? t('Your profile needs changes') : status === 'suspended' ? t('Your account is suspended') : t('Finish your profile to start getting jobs')}
           </Text>
           <Button label={t('Open my profile')} variant="secondary" onPress={() => router.push('/profile')} />
-        </View>
+        </Card>
       )}
 
-      {job && <ActiveJobCard job={job} onChange={() => void loadJob()} />}
-
       {offer && (
-        <View style={{ backgroundColor: BRAND.yellow, borderRadius: 18, padding: 18, gap: 10 }}>
+        <View style={{ backgroundColor: UI.yellow, borderRadius: 18, padding: 18, gap: 10 }}>
           <Text style={{ fontSize: 44, fontWeight: '800', textAlign: 'center' }}>{secondsLeft}s</Text>
           <Text style={{ fontSize: 20, fontWeight: '700' }}>{offer.title}</Text>
           {offer.description ? <Body>{offer.description}</Body> : null}
@@ -163,14 +185,25 @@ export default function Home() {
           </Body>
           <Text style={{ fontSize: 22, fontWeight: '800' }}>{t('You earn {amount}', { amount: formatPrice(offer.payout_cents, offer.currency) })}</Text>
           <Body>{t('Paid to you through the app. Customers pay by card only; never accept cash.')}</Body>
-          <Button label={t('Accept')} onPress={() => respond(true)} busy={busy} variant="secondary" />
-          <Button label={t('Decline')} onPress={() => respond(false)} busy={busy} variant="danger" />
+          <Button label={t('Accept')} onPress={() => respond(true)} busy={busy} variant="green" icon="checkmark" />
+          <Button label={t('Decline')} onPress={() => respond(false)} busy={busy} variant="secondary" />
         </View>
       )}
 
-      <Button label={t('My profile')} variant="secondary" onPress={() => router.push('/profile')} />
-      <Button label={t('My jobs and earnings')} variant="secondary" onPress={() => router.push('/history')} />
-      <Button label={t('Sign out')} variant="secondary" onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
-    </Screen>
+      {job && (
+        <>
+          <Subtitle>{t('Job in progress')}</Subtitle>
+          <ActiveJobCard job={job} onChange={() => void loadJob()} />
+        </>
+      )}
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        <Stat icon="checkmark-done-outline" value={String(stats?.completed ?? 0)} label={t('Jobs done')} onPress={() => router.push('/jobs')} />
+        <Stat icon="construct-outline" value={String(stats?.active ?? 0)} label={t('In progress')} onPress={() => router.push('/jobs')} />
+        <Stat icon="trending-up-outline" value={formatPrice(stats?.week_cents ?? 0, cur)} label={t('Earned in the last 7 days')} onPress={() => router.push('/earnings')} />
+        <Stat icon="hourglass-outline" value={formatPrice(stats?.waiting_cents ?? 0, cur)} label={t('Waiting for payout')} onPress={() => router.push('/earnings')} />
+      </View>
+      {stats?.bio ? <Body muted>{stats.bio}</Body> : null}
+    </Page>
   );
 }

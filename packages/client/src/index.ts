@@ -93,6 +93,9 @@ export interface Job {
   /** The customer already rated this job. */
   has_review: boolean;
   created_at: string;
+  /** The technician's finishing report. */
+  completion_outcome?: CompletionOutcome | null;
+  completion_notes?: string | null;
 }
 
 /** What the customer sees about their technician. live is only set while an on-site tech is on the way. */
@@ -157,6 +160,8 @@ export interface TechnicianProfile {
   jobs_completed: number;
   is_online: boolean;
   created_at: string;
+  transport_mode: TransportMode | null;
+  vehicle_text: string | null;
   skills: { skill_id: string; slug: string; name: string; category: string; proficiency: number; verified: boolean }[];
   /** Required documents still missing before an admin can approve (plain-language list). */
   missing_documents: string[];
@@ -170,6 +175,59 @@ export interface TechnicianProfileInput {
   offersRemote: boolean;
   serviceRadiusKm: number;
   skills: { skillId: string; proficiency: number }[];
+  transportMode?: TransportMode | null;
+  vehicleText?: string;
+}
+export type TransportMode = 'car' | 'motorcycle' | 'bicycle' | 'transit' | 'walk';
+export type CompletionOutcome = 'repaired' | 'not_repairable' | 'upgraded' | 'parts_needed' | 'other';
+/** The technician's finishing report, as shown to both sides. */
+export const COMPLETION_OUTCOMES: { value: CompletionOutcome; label: string }[] = [
+  { value: 'repaired', label: 'Repaired' },
+  { value: 'not_repairable', label: "Can't be repaired" },
+  { value: 'upgraded', label: 'Upgraded' },
+  { value: 'parts_needed', label: 'Parts needed' },
+  { value: 'other', label: 'Something else' },
+];
+/** Home screen numbers for the technician. */
+export interface TechnicianStats {
+  completed: number;
+  active: number;
+  week_cents: number;
+  paid_cents: number;
+  waiting_cents: number;
+  currency: string;
+  rating_avg: number | null;
+  rating_count: number;
+  full_name: string | null;
+  bio: string | null;
+}
+/** A row of the technician's My jobs list. transfer_status 'done' = payout sent. */
+export interface TechnicianJobRow {
+  id: string;
+  status: JobStatus;
+  title: string;
+  delivery_mode: DeliveryMode;
+  currency: string;
+  created_at: string;
+  completed_at: string | null;
+  customer_first_name: string | null;
+  payout_cents: number | null;
+  transfer_status: 'none' | 'waiting' | 'done' | 'failed';
+  rating: number | null;
+}
+/** One of the technician's jobs in full. */
+export interface TechnicianJobDetail extends ActiveJob {
+  accepted_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  completion_outcome: CompletionOutcome | null;
+  completion_notes: string | null;
+  transfer_status: 'none' | 'waiting' | 'done' | 'failed';
+  issues: string[];
+  customer_rating: number | null;
+  customer_jobs: number;
+  my_rating_of_customer: number | null;
+  customer_rating_of_me: number | null;
 }
 
 export const DOCUMENT_KINDS: { kind: DocumentKind; label: string }[] = [
@@ -444,6 +502,8 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
 
   return {
     health: () => call<{ ok: boolean }>('GET', '/health'),
+    /** Eze-Tech's support contacts for "Contact us" (null when not set). */
+    support: () => call<{ email: string | null; phone: string | null }>('GET', '/support'),
     skills: () => call<SkillCategory[]>('GET', `/skills?lang=${i18n.get()}`),
     assist: {
       triage: (input: { description: string; lat: number; lng: number; countryCode?: string; language?: 'en' | 'fr' }) =>
@@ -523,6 +583,11 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
         return j && 'id' in j ? (j as ActiveJob) : null;
       },
       history: () => call<TechnicianHistoryItem[]>('GET', '/technicians/me/jobs/history'),
+      stats: () => call<TechnicianStats>('GET', '/technicians/me/stats'),
+      jobs: (view: 'active' | 'done' | 'cancelled') => call<TechnicianJobRow[]>('GET', `/technicians/me/jobs?view=${view}`),
+      job: (id: string) => call<TechnicianJobDetail>('GET', `/technicians/me/jobs/${id}?lang=${i18n.get()}`),
+      report: (id: string, outcome: CompletionOutcome, notes?: string) => call<{ saved: boolean }>('POST', `/technicians/me/jobs/${id}/report`, { outcome, notes }),
+      rateCustomer: (id: string, rating: number, comment?: string) => call<{ rated: boolean }>('POST', `/technicians/me/jobs/${id}/rate-customer`, { rating, comment }),
       profile: () => call<TechnicianProfile>('GET', '/technicians/me/profile'),
       saveProfile: (input: TechnicianProfileInput) => call<TechnicianProfile>('PUT', '/technicians/me/profile', input),
       addDocument: (input: { kind: DocumentKind; storagePath: string; fileName?: string }) => call<{ id: string }>('POST', '/technicians/me/documents', input),

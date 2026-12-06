@@ -1,4 +1,4 @@
-import type { SkillCategory, TechnicianProfile } from '@eze/client';
+import type { SkillCategory, TechnicianProfile, TransportMode } from '@eze/client';
 import { t } from '@eze/client';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -8,6 +8,14 @@ import { categoryIcon } from '@/lib/skillIcons';
 import { api, supabase } from '@/lib/supabase';
 import { Body, Button, Card, Chip, Field, Hero, Icon, Page, Steps, Subtitle, UI } from '@/lib/ui';
 
+/** How the technician travels to on-site jobs (old sign-up "mode of transport"). */
+const TRANSPORT: { value: TransportMode; label: string; icon: 'car-outline' | 'bicycle-outline' | 'bus-outline' | 'walk-outline' | 'speedometer-outline' }[] = [
+  { value: 'car', label: 'Car', icon: 'car-outline' },
+  { value: 'motorcycle', label: 'Motorcycle', icon: 'speedometer-outline' },
+  { value: 'bicycle', label: 'Bicycle', icon: 'bicycle-outline' },
+  { value: 'transit', label: 'Public transit', icon: 'bus-outline' },
+  { value: 'walk', label: 'On foot', icon: 'walk-outline' },
+];
 const STEPS = ['about', 'work', 'skills', 'documents', 'payouts', 'review'] as const;
 const LEVELS = [
   { value: 1, label: 'Basic' },
@@ -31,6 +39,8 @@ export default function Onboarding() {
   const [onsite, setOnsite] = useState(true);
   const [remote, setRemote] = useState(false);
   const [radius, setRadius] = useState(25);
+  const [transport, setTransport] = useState<TransportMode | null>(null);
+  const [vehicle, setVehicle] = useState('');
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -47,6 +57,8 @@ export default function Onboarding() {
         setOnsite(p.offers_onsite);
         setRemote(p.offers_remote);
         setRadius(p.service_radius_km);
+        setTransport(p.transport_mode);
+        setVehicle(p.vehicle_text ?? '');
         setLevels(Object.fromEntries(p.skills.map((s) => [s.skill_id, s.proficiency])));
       })
       .catch((e) => Alert.alert(t('Could not load your profile'), e.message));
@@ -59,6 +71,8 @@ export default function Onboarding() {
       offersOnsite: onsite,
       offersRemote: remote,
       serviceRadiusKm: radius,
+      transportMode: transport,
+      vehicleText: transport === 'car' || transport === 'motorcycle' ? vehicle.trim() : '',
       skills: Object.entries(levels).filter(([, l]) => l > 0).map(([skillId, proficiency]) => ({ skillId, proficiency })),
     });
 
@@ -156,6 +170,15 @@ export default function Onboarding() {
                   <Chip key={r} label={`${r} km`} selected={radius === r} onPress={() => setRadius(r)} />
                 ))}
               </View>
+              <Text style={{ fontWeight: '700', color: UI.ink }}>{t('How do you get around?')}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {TRANSPORT.map((m) => (
+                  <Chip key={m.value} icon={m.icon} label={t(m.label)} selected={transport === m.value} onPress={() => setTransport(m.value)} />
+                ))}
+              </View>
+              {(transport === 'car' || transport === 'motorcycle') && (
+                <Field value={vehicle} onChangeText={setVehicle} maxLength={120} placeholder={t('Make, model and colour (e.g. Grey Honda Civic)')} />
+              )}
             </Card>
           )}
           <ChoiceCard icon="desktop-outline" title={t('Remote support')} text={t('Help customers anywhere by screen sharing.')} value={remote} onChange={setRemote} />

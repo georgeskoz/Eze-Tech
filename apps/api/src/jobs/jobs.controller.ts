@@ -60,6 +60,14 @@ export class CatalogController {
     return this.jobs.issues(id, parse(LangQuery, query).lang);
   }
 
+  /** Eze-Tech's support email and phone for the "Contact us" screens (set by the admin; empty until known). */
+  @Get('support')
+  @Public()
+  async support() {
+    const rows = await this.jobs.supportContacts();
+    return rows;
+  }
+
   /** All active skills grouped by category, for the technician sign-up screen. */
   @Get('skills')
   @Public()

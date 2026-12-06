@@ -15,12 +15,23 @@ const Profile = z.object({
   offersRemote: z.boolean(),
   serviceRadiusKm: z.number().min(1).max(200),
   skills: z.array(z.object({ skillId: z.uuid(), proficiency: z.number().int().min(1).max(3) })).max(60),
+  /** How the technician gets around (old sign-up "mode of transport"). */
+  transportMode: z.enum(['car', 'motorcycle', 'bicycle', 'transit', 'walk']).nullable().optional(),
+  vehicleText: z.string().trim().max(120).optional(),
 }).refine((p) => p.offersOnsite || p.offersRemote, { message: 'Offer on-site visits, remote support, or both' });
 const DocumentInput = z.object({
   kind: z.enum(['government_id', 'certification', 'insurance', 'police_check', 'resume', 'other']),
   storagePath: z.string().min(3).max(300),
   fileName: z.string().max(200).optional(),
 });
+const JobsView = z.object({ view: z.enum(['active', 'done', 'cancelled']).default('active') });
+const Report = z.object({
+  outcome: z.enum(['repaired', 'not_repairable', 'upgraded', 'parts_needed', 'other']),
+  notes: z.string().trim().max(1000).optional(),
+}).refine((r) => r.outcome !== 'other' || (r.notes ?? '').length >= 3, { message: 'Please say what happened' });
+const RateCustomer = z.object({ rating: z.number().int().min(1).max(5), comment: z.string().trim().max(500).optional() });
+const ACTIVE = ['accepted', 'en_route', 'arrived', 'in_progress', 'pending_completion'];
+const DONE = ['completed', 'paid', 'reviewed'];
 const Review = z.object({ note: z.string().trim().min(3).max(1000) });
 const ListQuery = z.object({ status: z.enum(['pending_review', 'approved', 'suspended', 'rejected']).optional() });
 
@@ -90,6 +101,111 @@ export class TechniciansController {
       limit 50`;
   }
 
+  /** Home screen numbers: jobs done, jobs in progress, rating, and earnings (old "Home" page). */
+  @Get('me/stats')
+  @Roles('technician')
+  async stats(@CurrentUser() user: AuthUser) {
+    const [s] = await this.sql`
+      with mine as (
+        select j.status, j.completed_at, j.currency,
+               coalesce(i.technician_payout_cents,
+                        round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int) as payout_cents,
+               coalesce(pay.transfer_status, 'none') as transfer_status
+        from public.jobs j
+        left join public.invoices i on i.job_id = j.id
+        left join public.payments pay on pay.job_id = j.id
+        where j.assigned_technician_id = ${user.id}::uuid)
+      select count(*) filter (where status = any(${DONE}::public.job_status[]))::int as completed,
+             count(*) filter (where status = any(${ACTIVE}::public.job_status[]))::int as active,
+             coalesce(sum(payout_cents) filter (where status = any(${DONE}::public.job_status[]) and completed_at > now() - interval '7 days'), 0)::int as week_cents,
+             coalesce(sum(payout_cents) filter (where status = any(${DONE}::public.job_status[]) and transfer_status = 'done'), 0)::int as paid_cents,
+             coalesce(sum(payout_cents) filter (where status = any(${DONE}::public.job_status[]) and transfer_status <> 'done'), 0)::int as waiting_cents,
+             (array_agg(currency order by completed_at desc nulls last))[1] as currency
+      from mine`;
+    const [t] = await this.sql`select t.rating_avg::float as rating_avg, t.rating_count, p.full_name, t.bio
+                               from public.technicians t join public.profiles p using (id) where t.id = ${user.id}::uuid`;
+    return { ...s, currency: s?.currency ?? 'cad', ...t };
+  }
+
+  /** My jobs: in progress, done, or cancelled (old "My jobs"). Done jobs say whether the payout was sent. */
+  @Get('me/jobs')
+  @Roles('technician')
+  async jobs(@CurrentUser() user: AuthUser, @Query() query: unknown) {
+    const { view } = parse(JobsView, query);
+    const statuses = view === 'active' ? ACTIVE : view === 'done' ? DONE : ['cancelled', 'expired'];
+    return this.sql`
+      select j.id, j.status, j.title, j.delivery_mode, j.currency, j.created_at, j.completed_at,
+             split_part(coalesce(p.full_name, ''), ' ', 1) as customer_first_name,
+             coalesce(i.technician_payout_cents,
+                      round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int) as payout_cents,
+             coalesce(pay.transfer_status, 'none') as transfer_status, r.rating
+      from public.jobs j
+      join public.profiles p on p.id = j.customer_id
+      left join public.invoices i on i.job_id = j.id
+      left join public.payments pay on pay.job_id = j.id
+      left join public.reviews r on r.job_id = j.id
+      where j.assigned_technician_id = ${user.id}::uuid and j.status = any(${statuses}::public.job_status[])
+      order by coalesce(j.completed_at, j.accepted_at, j.created_at) desc
+      limit 100`;
+  }
+
+  /** Everything about one of my jobs (old "Job view details"): service, what the customer ticked, notes, place, pay. */
+  @Get('me/jobs/:id')
+  @Roles('technician')
+  async job(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Query() query: unknown) {
+    const fr = (query as { lang?: string })?.lang === 'fr';
+    const [j] = await this.sql`
+      select j.id, j.status, j.title, j.description, j.ai_summary, j.delivery_mode, j.address_text, j.currency,
+             extensions.st_y(j.location::extensions.geometry) as lat, extensions.st_x(j.location::extensions.geometry) as lng,
+             split_part(coalesce(p.full_name, ''), ' ', 1) as customer_first_name, o.legal_name as business_name,
+             round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int as payout_cents,
+             j.accepted_at, j.completed_at, j.created_at, j.completion_outcome, j.completion_notes,
+             coalesce(pay.transfer_status, 'none') as transfer_status,
+             coalesce((select json_agg(case when ${fr} then coalesce(si.name_fr, si.name) else si.name end order by si.sort_order)
+                       from public.service_issues si where si.id = any(j.issue_ids)), '[]'::json) as issues,
+             (select avg(cr.rating)::float from public.customer_ratings cr where cr.customer_id = j.customer_id) as customer_rating,
+             (select count(*)::int from public.jobs x where x.customer_id = j.customer_id and x.status = any(${DONE}::public.job_status[])) as customer_jobs,
+             (select cr.rating from public.customer_ratings cr where cr.job_id = j.id) as my_rating_of_customer,
+             (select r.rating from public.reviews r where r.job_id = j.id) as customer_rating_of_me
+      from public.jobs j
+      join public.profiles p on p.id = j.customer_id
+      left join public.organizations o on o.id = j.organization_id
+      left join public.payments pay on pay.job_id = j.id
+      where j.id = ${id}::uuid and j.assigned_technician_id = ${user.id}::uuid`;
+    if (!j) throw new NotFoundException('Job not found');
+    return j;
+  }
+
+  /** The finishing report (old "Report"): what happened. The customer sees it with the job. */
+  @Post('me/jobs/:id/report')
+  @Roles('technician')
+  async report(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const r = parse(Report, body);
+    const done = await this.sql`
+      update public.jobs set completion_outcome = ${r.outcome}, completion_notes = ${r.notes || null}
+      where id = ${id}::uuid and assigned_technician_id = ${user.id}::uuid
+        and status in ('arrived', 'in_progress', 'pending_completion', 'completed', 'paid', 'reviewed')
+      returning id`;
+    if (done.length === 0) throw new ConflictException('You can send the report once the work has started');
+    return { saved: true };
+  }
+
+  /** The technician rates the customer once the job is done (old "Rating"). Only admins see these. */
+  @Post('me/jobs/:id/rate-customer')
+  @Roles('technician')
+  async rateCustomer(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const r = parse(RateCustomer, body);
+    const rows = await this.sql`
+      insert into public.customer_ratings (job_id, technician_id, customer_id, rating, comment)
+      select j.id, j.assigned_technician_id, j.customer_id, ${r.rating}, ${r.comment || null}
+      from public.jobs j
+      where j.id = ${id}::uuid and j.assigned_technician_id = ${user.id}::uuid and j.status = any(${DONE}::public.job_status[])
+      on conflict (job_id) do nothing
+      returning job_id`;
+    if (rows.length === 0) throw new ConflictException('You can rate the customer once, after the job is done');
+    return { rated: true };
+  }
+
   @Post('me/online')
   @Roles('technician')
   async setOnline(@CurrentUser() user: AuthUser, @Body() body: unknown) {
@@ -128,7 +244,10 @@ export class TechniciansController {
     await this.sql.begin(async (tx) => {
       await tx`update public.profiles set full_name = ${p.fullName} where id = ${user.id}::uuid`;
       await tx`update public.technicians set bio = ${p.bio ?? null}, offers_onsite = ${p.offersOnsite}, offers_remote = ${p.offersRemote},
-                 service_radius_km = ${p.serviceRadiusKm} where id = ${user.id}::uuid`;
+                 service_radius_km = ${p.serviceRadiusKm},
+                 transport_mode = ${p.transportMode === undefined ? this.sql`transport_mode` : p.transportMode},
+                 vehicle_text = ${p.vehicleText === undefined ? this.sql`vehicle_text` : p.vehicleText || null}
+               where id = ${user.id}::uuid`;
       // Skills the technician claims; an admin marks them verified when approving.
       const keep = p.skills.map((s) => s.skillId);
       await tx`delete from public.technician_skills where technician_id = ${user.id}::uuid and not (skill_id = any(${keep}::uuid[]))`;
@@ -259,8 +378,9 @@ export class TechniciansController {
       id: string; status: string; full_name: string | null; phone: string | null; email: string | null; bio: string | null;
       offers_onsite: boolean; offers_remote: boolean; service_radius_km: string; submitted_at: Date | null; review_note: string | null;
       rating_avg: string | null; rating_count: number; jobs_completed: number; is_online: boolean; created_at: Date;
+      transport_mode: string | null; vehicle_text: string | null;
     }[]>`
-      select t.id, t.status, p.full_name, p.phone, p.email, t.bio, t.offers_onsite, t.offers_remote, t.service_radius_km,
+      select t.id, t.status, p.full_name, p.phone, p.email, t.bio, t.offers_onsite, t.offers_remote, t.service_radius_km, t.transport_mode, t.vehicle_text,
              t.submitted_at, t.review_note, t.rating_avg, t.rating_count, t.jobs_completed, t.is_online, t.created_at
       from public.technicians t join public.profiles p on p.id = t.id where t.id = ${id}::uuid`;
     if (!t) throw new NotFoundException();

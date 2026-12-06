@@ -39,7 +39,7 @@ function openMaps(job: ActiveJob) {
   void Linking.openURL(url);
 }
 
-export function ActiveJobCard({ job, onChange }: { job: ActiveJob; onChange: () => void }) {
+export function ActiveJobCard({ job, onChange, detail }: { job: ActiveJob; onChange: () => void; detail?: boolean }) {
   const [busy, setBusy] = useState(false);
   const step = nextStep(job);
 
@@ -87,7 +87,18 @@ export function ActiveJobCard({ job, onChange }: { job: ActiveJob; onChange: () 
         variant="secondary"
         onPress={() => router.push({ pathname: '/chat/[id]', params: { id: job.id, name: job.customer_first_name ?? '' } })}
       />
-      {step && <Button label={step.label} busy={busy} onPress={() => run(() => api.jobs.setStatus(job.id, step.to))} />}
+      {step && (
+        <Button
+          label={step.label}
+          busy={busy}
+          onPress={() =>
+            step.to === 'pending_completion'
+              ? router.push({ pathname: '/job/[id]/report', params: { id: job.id } })
+              : void run(() => api.jobs.setStatus(job.id, step.to))
+          }
+        />
+      )}
+      {!detail && <Button label={t('Job details')} variant="ghost" icon="document-text-outline" onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })} />}
       {job.status === 'pending_completion' && <Body muted>{t("The customer has been asked to confirm. You'll be notified.")}</Body>}
       {['accepted', 'en_route', 'arrived'].includes(job.status) && <Button label={t('Cancel job')} variant="danger" busy={busy} onPress={cancel} />}
     </View>

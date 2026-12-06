@@ -91,7 +91,8 @@ export class JobsService {
              payment_status, title, description, category_id,
              required_skill_ids, address_text, extensions.st_y(location::extensions.geometry) as lat,
              extensions.st_x(location::extensions.geometry) as lng, offer_attempts,
-             exists (select 1 from public.reviews r where r.job_id = jobs.id) as has_review, created_at, updated_at
+             exists (select 1 from public.reviews r where r.job_id = jobs.id) as has_review, created_at, updated_at,
+             completion_outcome, completion_notes
       from public.jobs where id = ${id}::uuid`;
     if (!job) throw new NotFoundException('Job not found');
     return job;
@@ -121,6 +122,15 @@ export class JobsService {
       from public.service_issues i
       where i.service_id = ${serviceId}::uuid and i.is_active
       order by i.sort_order, i.name`;
+  }
+
+  async supportContacts(): Promise<{ email: string | null; phone: string | null }> {
+    const rows = await this.sql<{ key: string; value: unknown }[]>`select key, value from public.platform_settings where key in ('support_email', 'support_phone')`;
+    const get = (k: string) => {
+      const v = rows.find((r) => r.key === k)?.value;
+      return typeof v === 'string' && v.trim() ? v.trim() : null;
+    };
+    return { email: get('support_email'), phone: get('support_phone') };
   }
 
   /** The customer's requests, newest first, with the technician's name once one is assigned. */

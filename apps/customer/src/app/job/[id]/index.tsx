@@ -1,5 +1,5 @@
 import type { Candidate, Job, PaymentSummary, Tracking } from '@eze/client';
-import { formatPrice, t } from '@eze/client';
+import { COMPLETION_OUTCOMES, formatPrice, t } from '@eze/client';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, Pressable, Text, View } from 'react-native';
@@ -201,6 +201,13 @@ export default function JobScreen() {
       )}
 
       <TechnicianCard job={job} tracking={tracking} />
+      {job.completion_outcome && (
+        <Card tone="green">
+          <Text style={{ fontWeight: '700', color: UI.muted }}>{t("Technician's report")}</Text>
+          <Text style={{ fontSize: 17, fontWeight: '800', color: UI.ink }}>{t(COMPLETION_OUTCOMES.find((o) => o.value === job.completion_outcome)?.label ?? job.completion_outcome)}</Text>
+          {job.completion_notes ? <Body>{job.completion_notes}</Body> : null}
+        </Card>
+      )}
       {job.assigned_technician_id && ['accepted', 'en_route', 'arrived', 'in_progress', 'pending_completion'].includes(job.status) && (
         <Button
           label={t('Message {name}', { name: tracking?.technician?.name ?? t('your technician') })}

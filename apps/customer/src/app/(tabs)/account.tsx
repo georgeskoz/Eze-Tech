@@ -102,6 +102,8 @@ export default function Account() {
         <Body muted>{t('Book for your company and get invoices in its name.')}</Body>
         <Button label={t('Business account')} variant="secondary" icon="business-outline" onPress={() => router.push('/business')} />
 
+        <Button label={t('Contact us')} variant="secondary" icon="mail-outline" onPress={() => router.push('/contact')} />
+
         <Title>{t('Language')}</Title>
         <LanguagePicker />
         <Title>{t('Account')}</Title>
