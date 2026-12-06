@@ -204,6 +204,43 @@ export interface Candidate {
   matchScore: number;
 }
 
+/** A "What's going on?" choice for a service, with suggested fixes to try before hiring. */
+export interface ServiceIssue {
+  id: string;
+  name: string;
+  solutions: { id: string; title: string; steps: string }[];
+}
+
+/** One row of the customer's My jobs list. */
+export interface MyJob {
+  id: string;
+  status: JobStatus;
+  title: string;
+  delivery_mode: DeliveryMode;
+  price_cents: number;
+  currency: string;
+  created_at: string;
+  updated_at: string;
+  technician_name: string | null;
+  has_review: boolean;
+}
+
+/** What a customer sees about a technician before hiring (first name only, no contact details). */
+export interface TechnicianPublicProfile {
+  technicianId: string;
+  name: string | null;
+  bio: string | null;
+  rating_avg: number | null;
+  rating_count: number;
+  jobs_completed: number;
+  member_since: string;
+  skills: { name: string; proficiency: number }[];
+  reviews: { rating: number; comment: string | null; created_at: string }[];
+  etaMinutes?: number;
+  distanceKm?: number | null;
+  matchScore?: number;
+}
+
 export interface CurrentOffer {
   id: string;
   job_id: string;
@@ -414,6 +451,8 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     },
     catalog: (where: { lat: number; lng: number; countryCode?: string; regionCode?: string }) =>
       call<Catalog>('GET', `/catalog?lat=${where.lat}&lng=${where.lng}${where.countryCode ? `&country=${where.countryCode}` : ''}${where.regionCode ? `&region=${encodeURIComponent(where.regionCode)}` : ''}&lang=${i18n.get()}`),
+    /** "What's going on?" choices for a service, each with suggested fixes. */
+    issues: (serviceId: string) => call<ServiceIssue[]>('GET', `/services/${serviceId}/issues?lang=${i18n.get()}`),
     legal: {
       current: (audience: 'customer' | 'technician', language: 'en' | 'fr' = 'en') =>
         call<LegalDocument[]>('GET', `/legal/current?audience=${audience}&language=${language}`),
@@ -432,9 +471,13 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       forJob: (jobId: string) => call<InvoiceRow>('GET', `/jobs/${jobId}/invoice`),
     },
     jobs: {
-      create: (input: { serviceId: string; deliveryMode: DeliveryMode; description?: string; lat: number; lng: number; countryCode?: string; regionCode?: string; organizationId?: string; addressText?: string; matchMode: MatchMode; aiSummary?: string; aiSelfHelpShown?: boolean }) =>
+      create: (input: { serviceId: string; deliveryMode: DeliveryMode; description?: string; lat: number; lng: number; countryCode?: string; regionCode?: string; organizationId?: string; addressText?: string; matchMode: MatchMode; aiSummary?: string; aiSelfHelpShown?: boolean; issueIds?: string[] }) =>
         call<Job>('POST', '/jobs', input),
       get: (id: string) => call<Job>('GET', `/jobs/${id}`),
+      /** The customer's own requests, newest first. */
+      mine: () => call<MyJob[]>('GET', '/jobs/mine'),
+      /** A technician's public profile while choosing (only technicians on this job's list). */
+      technician: (id: string, technicianId: string) => call<TechnicianPublicProfile>('GET', `/jobs/${id}/technicians/${technicianId}`),
       submit: (id: string) => call<{ job: Job; dispatch: string }>('POST', `/jobs/${id}/submit`),
       /** Hold the total on the customer's card before sending the request (card only, charged when the job is done). */
       preparePayment: (id: string) => call<PaymentPrep>('POST', `/jobs/${id}/payment`),

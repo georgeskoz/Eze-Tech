@@ -1,0 +1,23 @@
+import { t } from '@eze/client';
+import { Tabs } from 'expo-router';
+import { Icon, UI } from '@/lib/ui';
+
+/** Bottom tabs: Home (book help), My jobs (requests and receipts), Account. */
+export default function TabsLayout() {
+  return (
+    <Tabs
+      screenOptions={{
+        tabBarActiveTintColor: UI.greenDark,
+        tabBarInactiveTintColor: UI.muted,
+        tabBarStyle: { backgroundColor: UI.surface, borderTopColor: UI.line },
+        headerStyle: { backgroundColor: UI.background },
+        headerShadowVisible: false,
+        headerTintColor: UI.ink,
+      }}
+    >
+      <Tabs.Screen name="index" options={{ title: t('Home'), headerShown: false, tabBarIcon: ({ color }) => <Icon name="home-outline" color={String(color)} /> }} />
+      <Tabs.Screen name="jobs" options={{ title: t('My jobs'), tabBarIcon: ({ color }) => <Icon name="receipt-outline" color={String(color)} /> }} />
+      <Tabs.Screen name="account" options={{ title: t('Account'), tabBarIcon: ({ color }) => <Icon name="person-circle-outline" color={String(color)} /> }} />
+    </Tabs>
+  );
+}
