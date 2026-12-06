@@ -20,7 +20,11 @@
       }
     },
     "android": {
-      "package": "net.ezetech.pro"
+      "package": "net.ezetech.pro",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      }
     },
     "plugins": [
       "expo-router",
@@ -36,6 +40,23 @@
         {
           "color": "#4B9745"
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/mark.png",
+          "imageWidth": 160,
+          "resizeMode": "contain",
+          "backgroundColor": "#FFFFFF"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Eze Tech Pro uses your camera to take photos of your documents (ID, police check, diploma, resume).",
+          "photosPermission": false,
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {
@@ -45,6 +66,7 @@
       "eas": {
         "projectId": ""
       }
-    }
+    },
+    "icon": "./assets/icon.png"
   }
 }

@@ -129,7 +129,7 @@ export interface TriageSuggestion {
   service: { id: string; slug: string; name: string; priceCents: number | null; currency: string | null; deliveryModes: DeliveryMode[] } | null;
 }
 
-export type DocumentKind = 'government_id' | 'certification' | 'insurance' | 'police_check' | 'other';
+export type DocumentKind = 'government_id' | 'certification' | 'insurance' | 'police_check' | 'resume' | 'other';
 export type TechnicianStatus = 'pending_review' | 'approved' | 'suspended' | 'rejected';
 
 export interface SkillCategory {
@@ -177,6 +177,7 @@ export const DOCUMENT_KINDS: { kind: DocumentKind; label: string }[] = [
   { kind: 'certification', label: 'Certification or diploma' },
   { kind: 'insurance', label: 'Liability insurance' },
   { kind: 'police_check', label: 'Police background check (required)' },
+  { kind: 'resume', label: 'Resume (CV)' },
   { kind: 'other', label: 'Other' },
 ];
 
