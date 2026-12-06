@@ -1,6 +1,12 @@
 # Builds the phone apps on Expo's servers (EAS Build). Start it from GitHub > Actions > "Phone app builds" > Run workflow.
-# Needs one repository secret: EXPO_TOKEN (an Expo access token). Nothing else secret is used here.
-# The first run creates each app's Expo project and a signing key stored by Expo.
+# Secrets (GitHub > Settings > Secrets and variables > Actions), names only, values never in code or chat:
+#   EXPO_TOKEN                      Expo access token (robot "github" in ezetechs-team).
+#   For iPhone builds also:
+#   APPLE_TEAM_ID                   10-character Apple team id.
+#   ASC_KEY_ID, ASC_ISSUER_ID       App Store Connect API team key id + issuer id.
+#   ASC_KEY_P8                      The whole text of that key's .p8 file.
+# Android: "preview" = APK to install directly; "production" = Play Store build.
+# iPhone: always a store build; with "Send to TestFlight" it goes to TestFlight when done.
 name: Phone app builds
 
 on:
@@ -11,11 +17,20 @@ on:
         type: choice
         options: [both, customer, technician]
         default: both
+      platform:
+        description: Which phones
+        type: choice
+        options: [android, iphone, both]
+        default: android
       profile:
-        description: "preview = test install file (APK); production = store build"
+        description: "Android only: preview = test install file (APK); production = store build"
         type: choice
         options: [preview, production]
         default: preview
+      testflight:
+        description: "iPhone only: send the build to TestFlight when it's done"
+        type: boolean
+        default: true
 
 jobs:
   build:
@@ -25,31 +40,56 @@ jobs:
       fail-fast: false
       matrix:
         app: [customer, technician]
+    env:
+      WANTED: ${{ inputs.app == 'both' || inputs.app == matrix.app }}
+      ANDROID: ${{ inputs.platform == 'android' || inputs.platform == 'both' }}
+      IPHONE: ${{ inputs.platform == 'iphone' || inputs.platform == 'both' }}
     steps:
       - name: Skip the app that was not chosen
-        if: inputs.app != 'both' && inputs.app != matrix.app
+        if: env.WANTED != 'true'
         run: echo "skipping ${{ matrix.app }}"
       - uses: actions/checkout@v4
-        if: inputs.app == 'both' || inputs.app == matrix.app
+        if: env.WANTED == 'true'
       - uses: pnpm/action-setup@v4
-        if: inputs.app == 'both' || inputs.app == matrix.app
+        if: env.WANTED == 'true'
       - uses: actions/setup-node@v4
-        if: inputs.app == 'both' || inputs.app == matrix.app
+        if: env.WANTED == 'true'
         with:
           node-version: 22
           cache: pnpm
       - uses: expo/expo-github-action@v8
-        if: inputs.app == 'both' || inputs.app == matrix.app
+        if: env.WANTED == 'true'
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
       - run: pnpm install --frozen-lockfile
-        if: inputs.app == 'both' || inputs.app == matrix.app
+        if: env.WANTED == 'true'
       - name: Link the Expo project (first run creates it)
-        if: inputs.app == 'both' || inputs.app == matrix.app
+        if: env.WANTED == 'true'
         working-directory: apps/${{ matrix.app }}
         run: eas init --non-interactive --force
       - name: Start the Android build on Expo
-        if: inputs.app == 'both' || inputs.app == matrix.app
+        if: env.WANTED == 'true' && env.ANDROID == 'true'
         working-directory: apps/${{ matrix.app }}
         run: eas build --platform android --profile ${{ inputs.profile }} --non-interactive --no-wait
+      - name: Start the iPhone build on Expo
+        if: env.WANTED == 'true' && env.IPHONE == 'true'
+        working-directory: apps/${{ matrix.app }}
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          EXPO_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          EXPO_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          EXPO_APPLE_TEAM_TYPE: COMPANY_OR_ORGANIZATION
+        run: |
+          if [ -z "$ASC_KEY_P8" ] || [ -z "$EXPO_ASC_KEY_ID" ] || [ -z "$EXPO_ASC_ISSUER_ID" ] || [ -z "$EXPO_APPLE_TEAM_ID" ]; then
+            echo "::error::iPhone builds need the GitHub secrets APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc_key.p8"
+          export EXPO_ASC_API_KEY_PATH="$RUNNER_TEMP/asc_key.p8"
+          SUBMIT=""
+          if [ "${{ inputs.testflight }}" = "true" ]; then SUBMIT="--auto-submit"; fi
+          eas build --platform ios --profile production --non-interactive --no-wait $SUBMIT
+          rm -f "$RUNNER_TEMP/asc_key.p8"

@@ -13,7 +13,11 @@
       "infoPlist": {
         "UIBackgroundModes": [
           "remote-notification"
-        ]
+        ],
+        "CFBundleAllowMixedLocalizations": true
+      },
+      "config": {
+        "usesNonExemptEncryption": false
       }
     },
     "android": {
@@ -25,6 +29,15 @@
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Eze Tech uses your location to show technicians, prices and arrival times near you.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false
+        }
+      ],
       [
         "expo-notifications",
         {
@@ -56,6 +69,9 @@
         "projectId": ""
       }
     },
-    "icon": "./assets/icon.png"
+    "icon": "./assets/icon.png",
+    "locales": {
+      "fr": "./locales/fr.json"
+    }
   }
 }
