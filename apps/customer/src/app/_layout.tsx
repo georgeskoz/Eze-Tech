@@ -35,7 +35,7 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: t('Home') }} />
         <Stack.Screen name="welcome" options={{ headerShown: false }} />
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
-        <Stack.Screen name="your-name" options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="sign-up" options={{ headerShown: false, gestureEnabled: false }} />
       </Stack>
     </>
   );

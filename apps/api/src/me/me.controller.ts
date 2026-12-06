@@ -18,6 +18,36 @@ const Address = z.object({
   lng: z.number().min(-180).max(180),
 });
 
+/** Postal code formats where Eze-Tech operates; other countries are only length-checked. */
+const POSTAL: Record<string, RegExp> = { CA: /^[A-Za-z]\d[A-Za-z] ?\d[A-Za-z]\d$/, US: /^\d{5}(-\d{4})?$/ };
+const Signup = z
+  .object({
+    accountType: z.enum(['personal', 'business']),
+    firstName: z.string().trim().min(1).max(80),
+    lastName: z.string().trim().min(1).max(80),
+    email: z.email().max(200),
+    businessName: z.string().trim().min(2).max(200).optional(),
+    address: z.object({
+      countryCode: z.string().trim().length(2),
+      regionCode: z.string().trim().min(1).max(10),
+      city: z.string().trim().min(1).max(100),
+      street: z.string().trim().min(3).max(200),
+      postalCode: z.string().trim().min(3).max(12),
+      lat: z.number().min(-90).max(90),
+      lng: z.number().min(-180).max(180),
+    }),
+  })
+  .refine((v) => v.accountType === 'personal' || !!v.businessName, { message: 'Please enter the business name' })
+  .refine((v) => !POSTAL[v.address.countryCode.toUpperCase()] || POSTAL[v.address.countryCode.toUpperCase()]!.test(v.address.postalCode), {
+    message: 'Please check the postal or ZIP code',
+  });
+
+/** "123 Main St, Ottawa, ON K1A 0B1, CA" */
+export function formatAddress(a: { street: string; city: string; regionCode: string; postalCode: string; countryCode: string }) {
+  const postal = a.countryCode.toUpperCase() === 'CA' ? a.postalCode.toUpperCase().replace(/^(\w{3})\s*(\w{3})$/, '$1 $2') : a.postalCode;
+  return `${a.street}, ${a.city}, ${a.regionCode.toUpperCase()} ${postal}, ${a.countryCode.toUpperCase()}`;
+}
+
 /**
  * Removes a deleted account's sign-in and private files from Supabase. Needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY
  * on the server; without them the account is still anonymized and blocked in the database.
@@ -44,8 +74,44 @@ export class MeController {
 
   @Get()
   async me(@CurrentUser() user: AuthUser) {
-    const [p] = await this.sql`select id, role, full_name, phone, email, locale, created_at from public.profiles where id = ${user.id}::uuid`;
+    const [p] = await this.sql`select id, role, full_name, phone, email, locale, created_at, account_type, first_name, last_name
+                               from public.profiles where id = ${user.id}::uuid`;
     return p;
+  }
+
+  /**
+   * Finish sign-up after the phone check: Personal or Business, name, email and the home (or business) address.
+   * A business account also creates the business (the person signing up is its owner and contact).
+   */
+  @Post('signup')
+  async signup(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const s = parse(Signup, body);
+    const a = { ...s.address, countryCode: s.address.countryCode.toUpperCase(), regionCode: s.address.regionCode.toUpperCase(),
+      postalCode: s.address.countryCode.toUpperCase() === 'CA' ? s.address.postalCode.toUpperCase() : s.address.postalCode };
+    const text = formatAddress(a);
+    const fullName = `${s.firstName} ${s.lastName}`;
+    await this.sql.begin(async (tx) => {
+      await tx`update public.profiles set account_type = ${s.accountType}, first_name = ${s.firstName}, last_name = ${s.lastName},
+                 full_name = ${fullName}, email = ${s.email} where id = ${user.id}::uuid`;
+      const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from public.customer_addresses where customer_id = ${user.id}::uuid`;
+      if (n < 10) {
+        await tx`insert into public.customer_addresses (customer_id, label, address_text, location, country_code, region_code, city, street, postal_code)
+                 values (${user.id}::uuid, ${s.accountType === 'business' ? s.businessName! : 'Home'}, ${text},
+                         extensions.st_setsrid(extensions.st_makepoint(${a.lng}, ${a.lat}), 4326)::extensions.geography,
+                         ${a.countryCode}, ${a.regionCode}, ${a.city}, ${a.street}, ${a.postalCode})`;
+      }
+      if (s.accountType === 'business') {
+        const [owned] = await tx`select organization_id from public.organization_members where profile_id = ${user.id}::uuid and role = 'owner' limit 1`;
+        if (!owned) {
+          const [org] = await tx<{ id: string }[]>`
+            insert into public.organizations (legal_name, billing_email, address_text, country_code, region_code, city, street, postal_code, contact_name, created_by)
+            values (${s.businessName!}, ${s.email}, ${text}, ${a.countryCode}, ${a.regionCode}, ${a.city}, ${a.street}, ${a.postalCode}, ${fullName}, ${user.id}::uuid)
+            returning id`;
+          await tx`insert into public.organization_members (organization_id, profile_id, role) values (${org!.id}::uuid, ${user.id}::uuid, 'owner')`;
+        }
+      }
+    });
+    return this.me(user);
   }
 
   @Put()
@@ -53,7 +119,7 @@ export class MeController {
     const { fullName, locale } = parse(Profile, body);
     const [p] = await this.sql`
       update public.profiles set full_name = coalesce(${fullName ?? null}, full_name), locale = coalesce(${locale ?? null}, locale)
-      where id = ${user.id}::uuid returning id, role, full_name, phone, email, locale, created_at`;
+      where id = ${user.id}::uuid returning id, role, full_name, phone, email, locale, created_at, account_type, first_name, last_name`;
     return p;
   }
 
@@ -93,6 +159,8 @@ export class MeController {
     try {
       const [row] = await this.sql<{ paths: string[] }[]>`select public.delete_account(${user.id}::uuid) as paths`;
       paths = row?.paths ?? [];
+      // Names from the newer sign-up columns are erased too.
+      await this.sql`update public.profiles set first_name = null, last_name = null where id = ${user.id}::uuid`;
     } catch (e) {
       if ((e as Error).message.includes('ACTIVE_JOB')) throw new ConflictException('Please finish or cancel your current job first.');
       throw e;
