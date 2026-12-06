@@ -1,6 +1,6 @@
 import type { PayoutStatus, TechnicianProfile } from '@eze/client';
 import { t } from '@eze/client';
-import { router, Stack, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { type ReactNode, useCallback, useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { LanguagePicker } from '@/lib/i18n';
@@ -51,7 +51,6 @@ export default function Profile() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: UI.background }} contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 60 }}>
-      <Stack.Screen options={{ title: t('My profile') }} />
 
       <Card style={{ alignItems: 'center', gap: 8 }}>
         <Avatar name={profile.full_name} size={76} />
@@ -109,7 +108,7 @@ export default function Profile() {
           subtitle={payouts?.ready ? t('Ready: payouts go to your bank') : payouts?.started ? t('Almost done: finish on Stripe') : t('Not set up yet')}
           onPress={() => router.push('/payouts')}
         />
-        <ListRow icon="receipt-outline" title={t('My jobs and earnings')} onPress={() => router.push('/history')} />
+        <ListRow icon="mail-outline" title={t('Contact us')} subtitle={t('Questions, problems or ideas')} onPress={() => router.push('/contact')} />
       </Section>
 
       <Section title={t('Language')}>

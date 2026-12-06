@@ -1,4 +1,4 @@
-import { BRAND } from '@eze/client';
+import { BRAND, t } from '@eze/client';
 import { Redirect, Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -32,6 +32,7 @@ export default function RootLayout() {
       <StatusBar style="dark" />
       {/* Changing the language rebuilds the screens so every label switches at once. */}
       <Stack key={lang} screenOptions={{ headerTintColor: BRAND.ink, headerStyle: { backgroundColor: BRAND.background }, headerShadowVisible: false }}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, title: t('Home') }} />
         <Stack.Screen name="welcome" options={{ headerShown: false }} />
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         <Stack.Screen name="onboarding" options={{ headerShown: false, gestureEnabled: false }} />
