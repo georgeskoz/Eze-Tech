@@ -6,6 +6,8 @@
 #   ASC_KEY_ID, ASC_ISSUER_ID       App Store Connect API team key id + issuer id.
 #   ASC_KEY_P8                      The whole text of that key's .p8 file.
 # Android: "preview" = APK to install directly; "production" = Play Store build.
+# "Build Android here on GitHub" builds the Android file on GitHub's own computer (free, no Expo build
+# used; takes 20-40 min). When it's done, download it under the run's "Artifacts" at the bottom of the page.
 # iPhone: always a store build; with "Send to TestFlight" it goes to TestFlight when done.
 name: Phone app builds
 
@@ -27,6 +29,10 @@ on:
         type: choice
         options: [preview, production]
         default: preview
+      android_on_github:
+        description: "Android only: build here on GitHub (free, slower) instead of on Expo"
+        type: boolean
+        default: true
       testflight:
         description: "iPhone only: send the build to TestFlight when it's done"
         type: boolean
@@ -35,7 +41,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -69,9 +75,33 @@ jobs:
         working-directory: apps/${{ matrix.app }}
         run: eas init --non-interactive --force
       - name: Start the Android build on Expo
-        if: env.WANTED == 'true' && env.ANDROID == 'true'
+        if: env.WANTED == 'true' && env.ANDROID == 'true' && !inputs.android_on_github
         working-directory: apps/${{ matrix.app }}
         run: eas build --platform android --profile ${{ inputs.profile }} --non-interactive --no-wait
+      - name: Make room on the GitHub computer
+        if: env.WANTED == 'true' && env.ANDROID == 'true' && inputs.android_on_github
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: actions/setup-java@v4
+        if: env.WANTED == 'true' && env.ANDROID == 'true' && inputs.android_on_github
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build Android here on GitHub
+        if: env.WANTED == 'true' && env.ANDROID == 'true' && inputs.android_on_github
+        working-directory: apps/${{ matrix.app }}
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          EXT=apk
+          if [ "${{ inputs.profile }}" = "production" ]; then EXT=aab; fi
+          eas build --platform android --profile ${{ inputs.profile }} --non-interactive --local --output "$RUNNER_TEMP/eze-${{ matrix.app }}.$EXT"
+      - name: Save the Android file for download
+        if: env.WANTED == 'true' && env.ANDROID == 'true' && inputs.android_on_github
+        uses: actions/upload-artifact@v4
+        with:
+          name: eze-${{ matrix.app }}-android-${{ inputs.profile }}
+          path: ${{ runner.temp }}/eze-${{ matrix.app }}.*
+          retention-days: 14
       - name: Start the iPhone build on Expo
         if: env.WANTED == 'true' && env.IPHONE == 'true'
         working-directory: apps/${{ matrix.app }}
