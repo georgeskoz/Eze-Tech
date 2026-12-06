@@ -39,6 +39,8 @@ export async function holdCard(jobId: string, defaults: { email?: string | null;
     returnURL: 'eze-tech://stripe-redirect',
     defaultBillingDetails: { email: defaults.email ?? undefined, name: defaults.name ?? undefined },
     allowsDelayedPaymentMethods: false,
+    // Google Pay on Android (test wallet while Stripe is in test mode). Apple Pay is added once the Apple merchant ID exists.
+    googlePay: { merchantCountryCode: prep.currency.toLowerCase() === 'usd' ? 'US' : 'CA', currencyCode: prep.currency.toUpperCase(), testEnv: prep.publishableKey.startsWith('pk_test') },
   });
   if (init.error) throw new Error(init.error.message);
   const shown = await presentPaymentSheet();

@@ -416,6 +416,19 @@ export interface MyProfile {
   email: string | null;
   locale: 'en' | 'fr';
   created_at: string;
+  /** null until the customer finished sign-up (Personal or Business). */
+  account_type?: 'personal' | 'business' | null;
+  first_name?: string | null;
+  last_name?: string | null;
+}
+/** Sign-up details after the phone check. */
+export interface SignupInput {
+  accountType: 'personal' | 'business';
+  firstName: string;
+  lastName: string;
+  email: string;
+  businessName?: string;
+  address: { countryCode: string; regionCode: string; city: string; street: string; postalCode: string; lat: number; lng: number };
 }
 export interface SavedAddress {
   id: string;
@@ -557,6 +570,7 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     me: {
       get: () => call<MyProfile>('GET', '/me'),
       update: (input: { fullName?: string; locale?: 'en' | 'fr' }) => call<MyProfile>('PUT', '/me', input),
+      signup: (input: SignupInput) => call<MyProfile>('POST', '/me/signup', input),
       addresses: () => call<SavedAddress[]>('GET', '/me/addresses'),
       addAddress: (input: { label?: string; addressText: string; lat: number; lng: number }) => call<SavedAddress>('POST', '/me/addresses', input),
       removeAddress: (id: string) => call<{ removed: boolean }>('DELETE', `/me/addresses/${id}`),
