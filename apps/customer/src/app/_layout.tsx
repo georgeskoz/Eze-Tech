@@ -24,14 +24,18 @@ export default function RootLayout() {
       </View>
     );
   }
-  const onSignIn = segments[0] === 'sign-in';
-  if (!session && !onSignIn) return <Redirect href="/sign-in" />;
-  if (session && onSignIn) return <Redirect href="/" />;
+  const signedOutScreen = segments[0] === 'sign-in' || segments[0] === 'welcome';
+  if (!session && !signedOutScreen) return <Redirect href="/welcome" />;
+  if (session && signedOutScreen) return <Redirect href="/" />;
   return (
     <>
       <StatusBar style="dark" />
       {/* Changing the language rebuilds the screens so every label switches at once. */}
-      <Stack key={lang} screenOptions={{ headerTintColor: BRAND.ink, headerStyle: { backgroundColor: BRAND.background } }} />
+      <Stack key={lang} screenOptions={{ headerTintColor: BRAND.ink, headerStyle: { backgroundColor: BRAND.background }, headerShadowVisible: false }}>
+        <Stack.Screen name="welcome" options={{ headerShown: false }} />
+        <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+        <Stack.Screen name="your-name" options={{ headerShown: false, gestureEnabled: false }} />
+      </Stack>
     </>
   );
 }

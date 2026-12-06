@@ -1,34 +1,226 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { BRAND } from '@eze/client';
-import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, type TextInputProps, View } from 'react-native';
+import type { ComponentProps, ReactNode } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  type TextInputProps,
+  View,
+  type ViewStyle,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+/** Design tokens shared by every screen (old Eze Tech yellow + green, modern spacing). */
+export const UI = {
+  ...BRAND,
+  yellowSoft: '#FDF7D6',
+  greenSoft: '#EAF4E8',
+  greenDark: '#3B7A36',
+  line: '#E7E5DF',
+  radius: 16,
+};
+
+export type IconName = ComponentProps<typeof Ionicons>['name'];
+
+export function Icon({ name, size = 22, color = UI.ink }: { name: IconName; size?: number; color?: string }) {
+  return <Ionicons name={name} size={size} color={color} />;
+}
+
+/** Simple padded screen (used by older screens). */
 export function Screen({ children }: { children: ReactNode }) {
   return <View style={styles.screen}>{children}</View>;
 }
+
+/** Full-height scrolling page with safe areas, keyboard handling and an optional sticky footer for the main buttons. */
+export function Page({ children, footer, header = false }: { children: ReactNode; footer?: ReactNode; header?: boolean }) {
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: UI.background }} edges={header ? ['bottom'] : ['top', 'bottom']}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+          {children}
+        </ScrollView>
+        {footer ? <View style={styles.footer}>{footer}</View> : null}
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+export function Logo({ size = 180 }: { size?: number }) {
+  return <Image source={require('../../assets/logo.png')} style={{ width: size, height: size * 0.5, resizeMode: 'contain' }} accessibilityLabel="Eze Tech" />;
+}
+
+/** Big round icon with a title and a line of explanation, at the top of a step. */
+export function Hero({ icon, title, subtitle, tone = 'yellow' }: { icon: IconName; title: string; subtitle?: string; tone?: 'yellow' | 'green' }) {
+  return (
+    <View style={{ alignItems: 'center', gap: 10, paddingVertical: 8 }}>
+      <View style={[styles.heroIcon, { backgroundColor: tone === 'green' ? UI.greenSoft : UI.yellowSoft }]}>
+        <Icon name={icon} size={34} color={tone === 'green' ? UI.greenDark : UI.ink} />
+      </View>
+      <Text style={[styles.title, { textAlign: 'center' }]}>{title}</Text>
+      {subtitle ? <Text style={[styles.body, { color: UI.muted, textAlign: 'center' }]}>{subtitle}</Text> : null}
+    </View>
+  );
+}
+
 export function Title({ children }: { children: ReactNode }) {
   return <Text style={styles.title}>{children}</Text>;
 }
-export function Body({ children, muted }: { children: ReactNode; muted?: boolean }) {
-  return <Text style={[styles.body, muted && { color: BRAND.muted }]}>{children}</Text>;
+export function Subtitle({ children }: { children: ReactNode }) {
+  return <Text style={styles.subtitle}>{children}</Text>;
 }
-export function Button({ label, onPress, busy, variant = 'primary' }: { label: string; onPress: () => void; busy?: boolean; variant?: 'primary' | 'secondary' | 'danger' }) {
-  const bg = variant === 'primary' ? BRAND.yellow : variant === 'danger' ? BRAND.danger : BRAND.surface;
-  const fg = variant === 'danger' ? '#fff' : BRAND.ink;
+export function Body({ children, muted, center }: { children: ReactNode; muted?: boolean; center?: boolean }) {
+  return <Text style={[styles.body, muted && { color: UI.muted }, center && { textAlign: 'center' }]}>{children}</Text>;
+}
+
+type Variant = 'primary' | 'green' | 'secondary' | 'ghost' | 'danger';
+export function Button({
+  label,
+  onPress,
+  busy,
+  disabled,
+  icon,
+  variant = 'primary',
+}: {
+  label: string;
+  onPress: () => void;
+  busy?: boolean;
+  disabled?: boolean;
+  icon?: IconName;
+  variant?: Variant;
+}) {
+  const bg = { primary: UI.yellow, green: UI.green, secondary: UI.surface, ghost: 'transparent', danger: UI.surface }[variant];
+  const fg = { primary: UI.ink, green: '#fff', secondary: UI.ink, ghost: UI.greenDark, danger: UI.danger }[variant];
+  const border = variant === 'secondary' || variant === 'danger' ? UI.line : 'transparent';
+  const off = busy || disabled;
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} disabled={busy} style={({ pressed }) => [styles.button, { backgroundColor: bg, opacity: pressed || busy ? 0.7 : 1 }]}>
-      {busy ? <ActivityIndicator color={fg} /> : <Text style={[styles.buttonText, { color: fg }]}>{label}</Text>}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!off, busy: !!busy }}
+      onPress={onPress}
+      disabled={off}
+      style={({ pressed }) => [styles.button, { backgroundColor: bg, borderColor: border, opacity: disabled ? 0.45 : pressed || busy ? 0.75 : 1 }]}
+    >
+      {busy ? (
+        <ActivityIndicator color={fg} />
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {icon ? <Icon name={icon} size={20} color={fg} /> : null}
+          <Text style={[styles.buttonText, { color: fg }]}>{label}</Text>
+        </View>
+      )}
     </Pressable>
   );
 }
-export function Field(props: TextInputProps) {
-  return <TextInput placeholderTextColor={BRAND.muted} {...props} style={[styles.input, props.style]} />;
+
+export function Field({ label, hint, ...props }: TextInputProps & { label?: string; hint?: string }) {
+  return (
+    <View style={{ gap: 6 }}>
+      {label ? <Text style={styles.label}>{label}</Text> : null}
+      <TextInput
+        placeholderTextColor={UI.muted}
+        {...props}
+        style={[styles.input, props.multiline && { minHeight: 110, textAlignVertical: 'top' }, props.style]}
+      />
+      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+    </View>
+  );
+}
+
+export function Card({ children, tone, style }: { children: ReactNode; tone?: 'yellow' | 'green'; style?: ViewStyle }) {
+  const bg = tone === 'yellow' ? UI.yellowSoft : tone === 'green' ? UI.greenSoft : UI.surface;
+  return <View style={[styles.card, { backgroundColor: bg, borderColor: tone ? 'transparent' : UI.line }, style]}>{children}</View>;
+}
+
+export function Chip({ label, selected, onPress, icon }: { label: string; selected?: boolean; onPress: () => void; icon?: IconName }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!selected }}
+      onPress={onPress}
+      style={[styles.chip, selected && { backgroundColor: UI.green, borderColor: UI.green }]}
+    >
+      {icon ? <Icon name={icon} size={16} color={selected ? '#fff' : UI.ink} /> : null}
+      <Text style={{ color: selected ? '#fff' : UI.ink, fontWeight: '600' }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Progress bar for a wizard: "Step 2 of 5". */
+export function Steps({ current, total, label }: { current: number; total: number; label?: string }) {
+  return (
+    <View style={{ gap: 6 }}>
+      {label ? <Text style={styles.hint}>{label}</Text> : null}
+      <View style={{ flexDirection: 'row', gap: 6 }}>
+        {Array.from({ length: total }, (_, i) => (
+          <View key={i} style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: i <= current ? UI.green : UI.line }} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+export function Badge({ label, tone = 'muted' }: { label: string; tone?: 'muted' | 'green' | 'yellow' | 'danger' }) {
+  const bg = { muted: '#F0EFEB', green: UI.greenSoft, yellow: UI.yellowSoft, danger: '#FDECE4' }[tone];
+  const fg = { muted: UI.muted, green: UI.greenDark, yellow: '#7A6300', danger: UI.danger }[tone];
+  return (
+    <View style={{ backgroundColor: bg, borderRadius: 99, paddingVertical: 3, paddingHorizontal: 10, alignSelf: 'flex-start' }}>
+      <Text style={{ color: fg, fontSize: 12, fontWeight: '700' }}>{label}</Text>
+    </View>
+  );
+}
+
+/** A tappable row with an icon, a title, an optional line under it, and a chevron. */
+export function ListRow({ icon, title, subtitle, onPress, right, danger }: { icon: IconName; title: string; subtitle?: string; onPress?: () => void; right?: ReactNode; danger?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} disabled={!onPress} style={({ pressed }) => [styles.row, pressed && { backgroundColor: '#FAFAF7' }]}>
+      <View style={[styles.rowIcon, danger && { backgroundColor: '#FDECE4' }]}>
+        <Icon name={icon} size={20} color={danger ? UI.danger : UI.greenDark} />
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ fontSize: 16, fontWeight: '600', color: danger ? UI.danger : UI.ink }}>{title}</Text>
+        {subtitle ? <Text style={styles.hint}>{subtitle}</Text> : null}
+      </View>
+      {right ?? (onPress ? <Icon name="chevron-forward" size={18} color={UI.muted} /> : null)}
+    </Pressable>
+  );
+}
+
+export function Avatar({ name, size = 64 }: { name?: string | null; size?: number }) {
+  const initials = (name ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('');
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: UI.yellow, alignItems: 'center', justifyContent: 'center' }}>
+      {initials ? <Text style={{ fontSize: size * 0.38, fontWeight: '800', color: UI.ink }}>{initials}</Text> : <Icon name="person" size={size * 0.5} />}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: BRAND.background, padding: 20, gap: 14 },
-  title: { fontSize: 26, fontWeight: '700', color: BRAND.ink },
-  body: { fontSize: 16, color: BRAND.ink, lineHeight: 22 },
-  button: { borderRadius: 14, paddingVertical: 16, alignItems: 'center', borderWidth: 1, borderColor: '#E5E5E0' },
-  buttonText: { fontSize: 17, fontWeight: '600' },
-  input: { backgroundColor: BRAND.surface, borderRadius: 12, padding: 14, fontSize: 16, borderWidth: 1, borderColor: '#E5E5E0' },
+  screen: { flex: 1, backgroundColor: UI.background, padding: 20, gap: 14 },
+  page: { padding: 22, gap: 16, paddingBottom: 40, flexGrow: 1 },
+  footer: { paddingHorizontal: 22, paddingTop: 10, paddingBottom: 14, gap: 10, backgroundColor: UI.background, borderTopWidth: 1, borderTopColor: UI.line },
+  heroIcon: { width: 76, height: 76, borderRadius: 38, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 26, fontWeight: '800', color: UI.ink },
+  subtitle: { fontSize: 18, fontWeight: '700', color: UI.ink, marginTop: 4 },
+  body: { fontSize: 16, color: UI.ink, lineHeight: 23 },
+  label: { fontSize: 14, fontWeight: '700', color: UI.ink },
+  hint: { fontSize: 13, color: UI.muted, lineHeight: 18 },
+  button: { borderRadius: UI.radius, paddingVertical: 16, paddingHorizontal: 18, alignItems: 'center', borderWidth: 1, minHeight: 54, justifyContent: 'center' },
+  buttonText: { fontSize: 17, fontWeight: '700' },
+  input: { backgroundColor: UI.surface, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 14, fontSize: 17, borderWidth: 1, borderColor: UI.line, color: UI.ink },
+  card: { borderRadius: UI.radius, padding: 16, gap: 10, borderWidth: 1 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 9, paddingHorizontal: 14, borderRadius: 99, borderWidth: 1, borderColor: UI.line, backgroundColor: UI.surface },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, paddingHorizontal: 14, backgroundColor: UI.surface },
+  rowIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: UI.greenSoft, alignItems: 'center', justifyContent: 'center' },
 });

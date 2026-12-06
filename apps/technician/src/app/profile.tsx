@@ -1,55 +1,47 @@
-import type { SkillCategory, TechnicianProfile } from '@eze/client';
-import { BRAND, DOCUMENT_KINDS, t } from '@eze/client';
-import { router, Stack } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import type { PayoutStatus, TechnicianProfile } from '@eze/client';
+import { t } from '@eze/client';
+import { router, Stack, useFocusEffect } from 'expo-router';
+import { type ReactNode, useCallback, useState } from 'react';
+import { Alert, ScrollView, Text, View } from 'react-native';
 import { LanguagePicker } from '@/lib/i18n';
+import { prettyPhone } from '@/lib/phone';
 import { unregisterPush } from '@/lib/push';
 import { api, supabase } from '@/lib/supabase';
-import { Body, Button, Field, Title } from '@/lib/ui';
-import { pickAndUploadDocument, removeDocument } from '@/lib/uploadDocument';
+import { Avatar, Badge, Body, Button, Card, Icon, ListRow, Subtitle, UI } from '@/lib/ui';
 
-const LEVELS = ['', 'Basic', 'Good', 'Expert'];
-const STATUS_TEXT: Record<string, string> = {
-  pending_review: 'Not approved yet',
-  approved: 'Approved: you can go online',
-  rejected: 'Changes needed',
-  suspended: 'Suspended',
+const STATUS: Record<string, { label: string; tone: 'green' | 'yellow' | 'danger' | 'muted' }> = {
+  pending_review: { label: 'Waiting for approval', tone: 'yellow' },
+  approved: { label: 'Approved', tone: 'green' },
+  rejected: { label: 'Changes needed', tone: 'danger' },
+  suspended: { label: 'Suspended', tone: 'danger' },
 };
 
-/** Technician profile: name, how they work, skills, and documents for review. */
+const edit = (step: number) => router.push({ pathname: '/onboarding', params: { step: String(step), edit: '1' } });
+
+/** Technician profile hub: status, then one row per part of the profile (each opens that step of the sign-up). */
 export default function Profile() {
   const [profile, setProfile] = useState<TechnicianProfile | null>(null);
-  const [categories, setCategories] = useState<SkillCategory[]>([]);
-  const [fullName, setFullName] = useState('');
-  const [bio, setBio] = useState('');
-  const [onsite, setOnsite] = useState(true);
-  const [remote, setRemote] = useState(false);
-  const [radius, setRadius] = useState(25);
-  const [levels, setLevels] = useState<Record<string, number>>({});
+  const [payouts, setPayouts] = useState<PayoutStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    const [p, c] = await Promise.all([api.technician.profile(), api.skills()]);
-    setProfile(p);
-    setCategories(c);
-    setFullName(p.full_name ?? '');
-    setBio(p.bio ?? '');
-    setOnsite(p.offers_onsite);
-    setRemote(p.offers_remote);
-    setRadius(p.service_radius_km);
-    setLevels(Object.fromEntries(p.skills.map((s) => [s.skill_id, s.proficiency])));
-  }, []);
-  useEffect(() => {
-    load().catch((e) => Alert.alert(t('Could not load your profile'), e.message));
-  }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      api.technician.profile().then(setProfile).catch((e) => Alert.alert(t('Could not load your profile'), e.message));
+      api.technician.payouts().then(setPayouts).catch(() => {});
+    }, []),
+  );
 
-  async function run(key: string, fn: () => Promise<unknown>, done?: string) {
-    setBusy(key);
+  if (!profile) return <View style={{ flex: 1, backgroundColor: UI.background }} />;
+  const status = STATUS[profile.status] ?? { label: profile.status, tone: 'muted' as const };
+  const notSent = !profile.submitted_at && profile.status === 'pending_review';
+  const docsOk = profile.missing_documents.length === 0;
+
+  async function submit() {
+    setBusy('submit');
     try {
-      await fn();
-      await load();
-      if (done) Alert.alert(t(done));
+      await api.technician.submitForReview();
+      setProfile(await api.technician.profile());
+      Alert.alert(t('Sent! We will let you know once you are approved.'));
     } catch (e) {
       Alert.alert(t('Something went wrong'), (e as Error).message);
     } finally {
@@ -57,143 +49,127 @@ export default function Profile() {
     }
   }
 
-  const save = () =>
-    api.technician.saveProfile({
-      fullName: fullName.trim(),
-      bio: bio.trim() || undefined,
-      offersOnsite: onsite,
-      offersRemote: remote,
-      serviceRadiusKm: radius,
-      skills: Object.entries(levels).filter(([, l]) => l > 0).map(([skillId, proficiency]) => ({ skillId, proficiency })),
-    });
-
-  // Tap a skill to cycle: not selected -> Good -> Expert -> Basic -> not selected.
-  const cycle = (id: string) => setLevels((l) => ({ ...l, [id]: [2, 3, 1, 0][[0, 2, 3, 1].indexOf(l[id] ?? 0)] ?? 0 }));
-
-  if (!profile) return <View style={{ flex: 1, backgroundColor: BRAND.background }} />;
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: BRAND.background }} contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: 60 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: UI.background }} contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 60 }}>
       <Stack.Screen options={{ title: t('My profile') }} />
-      <View style={{ backgroundColor: profile.status === 'approved' ? '#E6F2E4' : BRAND.surface, borderRadius: 14, padding: 14, gap: 4 }}>
-        <Text style={{ fontWeight: '700' }}>{STATUS_TEXT[profile.status] ? t(STATUS_TEXT[profile.status]!) : profile.status}</Text>
-        {profile.review_note ? <Body>{t('Note from Eze Tech: {note}', { note: profile.review_note })}</Body> : null}
-        {profile.status === 'pending_review' && <Body muted>{profile.submitted_at ? t('Thanks! We are reviewing your profile.') : t('Fill in your profile and send it for review.')}</Body>}
-      </View>
 
-      <Title>{t('About you')}</Title>
-      <Field placeholder={t('Full legal name')} value={fullName} onChangeText={setFullName} autoComplete="name" />
-      <Field placeholder={t('Short bio customers will see (optional)')} value={bio} onChangeText={setBio} multiline maxLength={1000} />
-
-      <Title>{t('How you work')}</Title>
-      <Row label={t('On-site visits')} value={onsite} onChange={setOnsite} />
-      <Row label={t('Remote support')} value={remote} onChange={setRemote} />
-      {onsite && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Body>{t('Travel up to {n} km', { n: radius })}</Body>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Small label="−" onPress={() => setRadius((r) => Math.max(5, r - 5))} />
-            <Small label="+" onPress={() => setRadius((r) => Math.min(100, r + 5))} />
-          </View>
+      <Card style={{ alignItems: 'center', gap: 8 }}>
+        <Avatar name={profile.full_name} size={76} />
+        <Text style={{ fontSize: 22, fontWeight: '800', color: UI.ink }}>{profile.full_name || t('Your name')}</Text>
+        {profile.phone ? <Text style={{ color: UI.muted }}>{prettyPhone(profile.phone.startsWith('+') ? profile.phone : `+${profile.phone}`)}</Text> : null}
+        <Badge label={notSent ? t('Not sent yet') : t(status.label)} tone={notSent ? 'muted' : status.tone} />
+        <View style={{ flexDirection: 'row', gap: 26, marginTop: 6 }}>
+          <Stat icon="star" value={profile.rating_avg != null ? profile.rating_avg.toFixed(1) : '—'} label={t('{n} ratings', { n: profile.rating_count })} />
+          <Stat icon="checkmark-done" value={String(profile.jobs_completed)} label={t('jobs done')} />
         </View>
+      </Card>
+
+      {profile.status !== 'approved' && (
+        <Card tone={profile.status === 'rejected' || profile.status === 'suspended' ? undefined : 'yellow'}>
+          <Subtitle>
+            {notSent
+              ? t('Finish your profile to start getting jobs')
+              : profile.status === 'rejected'
+                ? t('Your profile needs changes')
+                : profile.status === 'suspended'
+                  ? t('Your account is suspended')
+                  : t('Thanks! We are reviewing your profile.')}
+          </Subtitle>
+          {profile.review_note ? <Body>{t('Note from Eze Tech: {note}', { note: profile.review_note })}</Body> : null}
+          {!docsOk && <Body>{t('To be approved we still need {docs}.', { docs: profile.missing_documents.map((m) => t(m)).join(t(' and ')) })}</Body>}
+          {notSent && <Button label={t('Continue sign-up')} onPress={() => router.push('/onboarding')} />}
+          {(profile.status === 'rejected' || (!notSent && profile.status === 'pending_review')) && (
+            <Button label={t('Send again for review')} variant="secondary" busy={busy === 'submit'} onPress={submit} />
+          )}
+        </Card>
       )}
 
-      <Title>{t('Skills')}</Title>
-      <Body muted>{t('Tap a skill to choose your level. Jobs are matched to these skills.')}</Body>
-      {categories.map((c) => (
-        <View key={c.id} style={{ gap: 6 }}>
-          <Text style={{ fontWeight: '700' }}>{c.name}</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {c.skills.map((s) => {
-              const level = levels[s.id] ?? 0;
-              return (
-                <Pressable key={s.id} onPress={() => cycle(s.id)} accessibilityRole="button"
-                  style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 20, backgroundColor: level ? BRAND.yellow : BRAND.surface, borderWidth: 1, borderColor: '#E5E5E0' }}>
-                  <Text>{s.name}{level ? ` · ${t(LEVELS[level]!)}` : ''}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-      ))}
-      <Button label={t('Save profile')} busy={busy === 'save'} onPress={() => run('save', save, 'Profile saved')} />
+      <Section title={t('My profile')}>
+        <ListRow icon="person-outline" title={t('About you')} subtitle={profile.bio ? profile.bio.slice(0, 60) : t('Name and experience')} onPress={() => edit(0)} />
+        <ListRow
+          icon="navigate-outline"
+          title={t('How you work')}
+          subtitle={[profile.offers_onsite ? t('On-site, up to {n} km', { n: profile.service_radius_km }) : null, profile.offers_remote ? t('Remote support') : null].filter(Boolean).join(' · ')}
+          onPress={() => edit(1)}
+        />
+        <ListRow icon="construct-outline" title={t('Skills')} subtitle={t('{n} skills chosen', { n: profile.skills.length })} onPress={() => edit(2)} />
+        <ListRow
+          icon="folder-open-outline"
+          title={t('Documents')}
+          subtitle={docsOk ? t('{n} files', { n: profile.documents.length }) : t('Required documents missing')}
+          right={!docsOk ? <Icon name="alert-circle" size={20} color="#B45309" /> : undefined}
+          onPress={() => edit(3)}
+        />
+      </Section>
 
-      <Title>{t('Documents')}</Title>
-      <Body muted>{t('Photos or PDFs, kept private: only you and the Eze Tech review team can see them. Never upload bank details here.')}</Body>
-      <Body muted>{t('Proof you can work in Canada or the USA: passport, citizenship card, permanent resident card, work permit, or green card.')}</Body>
-      {profile.missing_documents.length > 0 && (
-        <Body>{t('You can send your profile now, but we can only approve you once you add {docs}.', { docs: profile.missing_documents.map((m) => t(m)).join(t(' and ')) })}</Body>
-      )}
-      {profile.documents.map((d) => (
-        <View key={d.id} style={{ backgroundColor: BRAND.surface, borderRadius: 12, padding: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontWeight: '600' }}>{t(DOCUMENT_KINDS.find((k) => k.kind === d.kind)?.label ?? d.kind).replace(t(' (required)'), '')}</Text>
-            <Text style={{ color: d.status === 'accepted' ? BRAND.green : d.status === 'rejected' ? BRAND.danger : BRAND.muted }}>
-              {d.status === 'accepted' ? t('Accepted') : d.status === 'rejected' ? t('Rejected') : t('Waiting for review')}{d.file_name ? ` · ${d.file_name}` : ''}
-            </Text>
-          </View>
-          {d.status !== 'accepted' && <Small label={t('Remove')} onPress={() => run(`rm-${d.id}`, () => removeDocument(d.id))} />}
-        </View>
-      ))}
-      {DOCUMENT_KINDS.map((k) => (
-        <Button key={k.kind} label={t('Add: {doc}', { doc: t(k.label) })} variant="secondary" busy={busy === k.kind}
-          onPress={() => run(k.kind, () => pickAndUploadDocument(k.kind))} />
-      ))}
+      <Section title={t('Getting paid')}>
+        <ListRow
+          icon="wallet-outline"
+          title={t('Payouts')}
+          subtitle={payouts?.ready ? t('Ready: payouts go to your bank') : payouts?.started ? t('Almost done: finish on Stripe') : t('Not set up yet')}
+          onPress={() => router.push('/payouts')}
+        />
+        <ListRow icon="receipt-outline" title={t('My jobs and earnings')} onPress={() => router.push('/history')} />
+      </Section>
 
-      {profile.status !== 'approved' && profile.status !== 'suspended' && (
-        <Button label={profile.submitted_at && profile.status === 'pending_review' ? t('Send again for review') : t('Send for review')} busy={busy === 'submit'}
-          onPress={() => run('submit', async () => { await save(); await api.technician.submitForReview(); }, 'Sent! We will let you know once you are approved.')} />
-      )}
-      <Title>{t('Getting paid')}</Title>
-      <Button label={t('Payouts')} variant="secondary" onPress={() => router.push('/payouts')} />
-      <Title>{t('Language')}</Title>
-      <LanguagePicker />
-      <Title>{t('Account')}</Title>
-      <Button
-        label={t('Delete my account')}
-        variant="danger"
-        busy={busy === 'delete'}
-        onPress={() =>
-          Alert.alert(
-            t('Delete your account?'),
-            t('Your profile, skills, documents and contact details are erased and you are signed out. Past jobs and earnings records are kept without your name because tax law requires it. This cannot be undone.'),
-            [
-              { text: t('Keep my account'), style: 'cancel' },
-              {
-                text: t('Delete'),
-                style: 'destructive',
-                onPress: async () => {
-                  setBusy('delete');
-                  try {
-                    await unregisterPush();
-                    await api.me.deleteAccount();
-                    await supabase.auth.signOut();
-                  } catch (e) {
-                    Alert.alert(t('Something went wrong'), (e as Error).message);
-                    setBusy(null);
-                  }
+      <Section title={t('Language')}>
+        <View style={{ padding: 14, backgroundColor: UI.surface }}>
+          <LanguagePicker />
+        </View>
+      </Section>
+
+      <Section title={t('Account')}>
+        <ListRow icon="document-text-outline" title={t('Terms and privacy')} onPress={() => router.push('/terms')} />
+        <ListRow icon="log-out-outline" title={t('Sign out')} onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
+        <ListRow
+          icon="trash-outline"
+          danger
+          title={t('Delete my account')}
+          onPress={() =>
+            Alert.alert(
+              t('Delete your account?'),
+              t('Your profile, skills, documents and contact details are erased and you are signed out. Past jobs and earnings records are kept without your name because tax law requires it. This cannot be undone.'),
+              [
+                { text: t('Keep my account'), style: 'cancel' },
+                {
+                  text: t('Delete'),
+                  style: 'destructive',
+                  onPress: async () => {
+                    try {
+                      await unregisterPush();
+                      await api.me.deleteAccount();
+                      await supabase.auth.signOut();
+                    } catch (e) {
+                      Alert.alert(t('Something went wrong'), (e as Error).message);
+                    }
+                  },
                 },
-              },
-            ],
-          )
-        }
-      />
+              ],
+            )
+          }
+        />
+      </Section>
     </ScrollView>
   );
 }
 
-function Row({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-      <Body>{label}</Body>
-      <Switch value={value} onValueChange={onChange} trackColor={{ true: BRAND.green }} />
+    <View style={{ gap: 8 }}>
+      <Text style={{ fontSize: 13, fontWeight: '800', color: UI.muted, textTransform: 'uppercase', letterSpacing: 0.6, marginLeft: 4 }}>{title}</Text>
+      <View style={{ borderRadius: UI.radius, overflow: 'hidden', borderWidth: 1, borderColor: UI.line, backgroundColor: UI.line, gap: 1 }}>{children}</View>
     </View>
   );
 }
 
-function Small({ label, onPress }: { label: string; onPress: () => void }) {
+function Stat({ icon, value, label }: { icon: 'star' | 'checkmark-done'; value: string; label: string }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={{ paddingVertical: 8, paddingHorizontal: 14, borderRadius: 10, backgroundColor: BRAND.surface, borderWidth: 1, borderColor: '#E5E5E0' }}>
-      <Text style={{ fontWeight: '600' }}>{label}</Text>
-    </Pressable>
+    <View style={{ alignItems: 'center' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        <Icon name={icon} size={18} color={icon === 'star' ? '#D4A800' : UI.greenDark} />
+        <Text style={{ fontSize: 20, fontWeight: '800', color: UI.ink }}>{value}</Text>
+      </View>
+      <Text style={{ color: UI.muted, fontSize: 13 }}>{label}</Text>
+    </View>
   );
 }

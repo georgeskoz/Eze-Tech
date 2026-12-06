@@ -17,7 +17,7 @@ const Profile = z.object({
   skills: z.array(z.object({ skillId: z.uuid(), proficiency: z.number().int().min(1).max(3) })).max(60),
 }).refine((p) => p.offersOnsite || p.offersRemote, { message: 'Offer on-site visits, remote support, or both' });
 const DocumentInput = z.object({
-  kind: z.enum(['government_id', 'certification', 'insurance', 'police_check', 'other']),
+  kind: z.enum(['government_id', 'certification', 'insurance', 'police_check', 'resume', 'other']),
   storagePath: z.string().min(3).max(300),
   fileName: z.string().max(200).optional(),
 });
