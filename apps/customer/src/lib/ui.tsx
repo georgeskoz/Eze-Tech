@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { BRAND } from '@eze/client';
+import { BRAND, t } from '@eze/client';
 import type { ComponentProps, ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -39,9 +39,11 @@ export function Screen({ children }: { children: ReactNode }) {
 }
 
 /** Full-height scrolling page with safe areas, keyboard handling and an optional sticky footer for the main buttons. */
-export function Page({ children, footer, header = false }: { children: ReactNode; footer?: ReactNode; header?: boolean }) {
+export function Page({ children, footer, header = false, tab = false }: { children: ReactNode; footer?: ReactNode; header?: boolean; tab?: boolean }) {
+  // A screen inside the bottom tabs: the tab bar already covers the bottom edge.
+  const edges = tab ? (header ? [] : ['top']) : header ? ['bottom'] : ['top', 'bottom'];
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: UI.background }} edges={header ? ['bottom'] : ['top', 'bottom']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: UI.background }} edges={edges as ('top' | 'bottom')[]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
           {children}
@@ -192,6 +194,48 @@ export function ListRow({ icon, title, subtitle, onPress, right, danger }: { ico
   );
 }
 
+/** A choice in a list: round radio for one answer, square checkbox for several (like the 2019 app's lists). */
+export function Choice({ label, detail, right, selected, onPress, multi }: { label: string; detail?: string; right?: string; selected: boolean; onPress: () => void; multi?: boolean }) {
+  return (
+    <Pressable
+      accessibilityRole={multi ? 'checkbox' : 'radio'}
+      accessibilityState={{ checked: selected }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.choice, selected && { borderColor: UI.green, backgroundColor: UI.greenSoft }, pressed && { opacity: 0.85 }]}
+    >
+      <Icon name={multi ? (selected ? 'checkbox' : 'square-outline') : selected ? 'radio-button-on' : 'radio-button-off'} size={24} color={selected ? UI.greenDark : UI.muted} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ fontSize: 16, fontWeight: '600', color: UI.ink }}>{label}</Text>
+        {detail ? <Text style={styles.hint}>{detail}</Text> : null}
+      </View>
+      {right ? <Text style={{ fontSize: 16, fontWeight: '800', color: UI.ink }}>{right}</Text> : null}
+    </Pressable>
+  );
+}
+
+/** "Label ........ amount" line on a receipt or review screen. */
+export function MoneyRow({ label, amount, bold }: { label: string; amount: string; bold?: boolean }) {
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
+      <Text style={{ flex: 1, fontSize: bold ? 18 : 16, fontWeight: bold ? '800' : '400', color: bold ? UI.ink : UI.muted }}>{label}</Text>
+      <Text style={{ fontSize: bold ? 18 : 16, fontWeight: bold ? '800' : '600', color: UI.ink }}>{amount}</Text>
+    </View>
+  );
+}
+
+/** Stars for a rating, e.g. ★★★★☆ 4.3 (12). */
+export function Stars({ avg, count }: { avg: number | null; count?: number }) {
+  if (avg == null || count === 0) return <Badge label={t('New on Eze Tech')} tone="yellow" />;
+  const full = Math.round(avg);
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      {Array.from({ length: 5 }, (_, i) => <Icon key={i} name={i < full ? 'star' : 'star-outline'} size={15} color="#E0A800" />)}
+      <Text style={{ fontSize: 14, fontWeight: '700', color: UI.ink }}>{avg.toFixed(1)}</Text>
+      {count != null ? <Text style={styles.hint}>({count})</Text> : null}
+    </View>
+  );
+}
+
 export function Avatar({ name, size = 64 }: { name?: string | null; size?: number }) {
   const initials = (name ?? '')
     .split(/\s+/)
@@ -221,6 +265,7 @@ const styles = StyleSheet.create({
   input: { backgroundColor: UI.surface, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 14, fontSize: 17, borderWidth: 1, borderColor: UI.line, color: UI.ink },
   card: { borderRadius: UI.radius, padding: 16, gap: 10, borderWidth: 1 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 9, paddingHorizontal: 14, borderRadius: 99, borderWidth: 1, borderColor: UI.line, backgroundColor: UI.surface },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14, borderWidth: 1.5, borderColor: UI.line, backgroundColor: UI.surface },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, paddingHorizontal: 14, backgroundColor: UI.surface },
   rowIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: UI.greenSoft, alignItems: 'center', justifyContent: 'center' },
 });

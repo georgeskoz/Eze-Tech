@@ -88,6 +88,7 @@ export default function AdminHome() {
           <Link href="/payments">{t('Payments')}</Link>
           <Link href="/technicians">{t('Technicians')}</Link>
           <Link href="/prices">{t('Services & prices')}</Link>
+          <Link href="/issues">{t('Issues & suggested fixes')}</Link>
           <Link href="/invoices">{t('Invoices')}</Link>
           <button onClick={() => supabase.auth.signOut()}>{t('Sign out')}</button>
         </span>

@@ -1,7 +1,7 @@
 import type { SavedAddress } from '@eze/client';
 import { BRAND, t } from '@eze/client';
 import * as Location from 'expo-location';
-import { Stack } from 'expo-router';
+import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { LanguagePicker } from '@/lib/i18n';
@@ -75,7 +75,6 @@ export default function Account() {
 
   return (
     <Screen>
-      <Stack.Screen options={{ title: t('My account') }} />
       <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 40 }}>
         <Title>{t('My account')}</Title>
         <Body muted>{t('Your name')}</Body>
@@ -98,6 +97,10 @@ export default function Account() {
         <Field value={label} onChangeText={setLabel} placeholder={t('Name (Home, Office…)')} maxLength={40} />
         <Field value={addressText} onChangeText={setAddressText} placeholder={t('Street, city, apartment or buzzer')} autoComplete="street-address" />
         <Button label={t('Save address')} variant="secondary" onPress={addAddress} busy={busy === 'add'} />
+
+        <Title>{t('Business account')}</Title>
+        <Body muted>{t('Book for your company and get invoices in its name.')}</Body>
+        <Button label={t('Business account')} variant="secondary" icon="business-outline" onPress={() => router.push('/business')} />
 
         <Title>{t('Language')}</Title>
         <LanguagePicker />

@@ -20,6 +20,8 @@ const CreateJob = z.object({
   /** The AI helper's one-line summary for the technician, when the customer used it. */
   aiSummary: z.string().trim().max(500).optional(),
   aiSelfHelpShown: z.boolean().optional(),
+  /** What the customer ticked on the "What's going on?" step (issues of this service). */
+  issueIds: z.array(z.uuid()).max(20).optional(),
 });
 const Where = z.object({
   lat: z.coerce.number().min(-90).max(90),
@@ -51,6 +53,13 @@ export class CatalogController {
     return this.jobs.catalog(lat, lng, country, region, lang);
   }
 
+  /** "What's going on?" choices for a service, each with the suggested fixes to try first. */
+  @Get('services/:id/issues')
+  @Public()
+  issues(@Param('id', ParseUUIDPipe) id: string, @Query() query: unknown) {
+    return this.jobs.issues(id, parse(LangQuery, query).lang);
+  }
+
   /** All active skills grouped by category, for the technician sign-up screen. */
   @Get('skills')
   @Public()
@@ -69,6 +78,13 @@ export class JobsController {
     return this.jobs.create(user, parse(CreateJob, body));
   }
 
+  /** The customer's own requests, newest first (My jobs). */
+  @Get('mine')
+  @Roles('customer')
+  mine(@CurrentUser() user: AuthUser) {
+    return this.jobs.mine(user);
+  }
+
   @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.jobs.get(id, user);
@@ -84,6 +100,13 @@ export class JobsController {
   @Roles('customer')
   candidates(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.jobs.candidates(id, user);
+  }
+
+  /** A technician's profile as the customer sees it while choosing (only for technicians on this job's list). */
+  @Get(':id/technicians/:techId')
+  @Roles('customer')
+  technician(@Param('id', ParseUUIDPipe) id: string, @Param('techId', ParseUUIDPipe) techId: string, @CurrentUser() user: AuthUser) {
+    return this.jobs.technicianProfile(id, techId, user);
   }
 
   @Post(':id/pick')

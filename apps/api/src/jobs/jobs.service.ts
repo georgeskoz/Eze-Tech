@@ -53,6 +53,7 @@ export interface CreateJobInput {
   matchMode: 'auto' | 'customer_pick';
   aiSummary?: string;
   aiSelfHelpShown?: boolean;
+  issueIds?: string[];
 }
 
 interface ServiceRow {
@@ -106,6 +107,59 @@ export class JobsService {
     const job = await this.load(id);
     this.assertParty(job, user);
     return job;
+  }
+
+  /** "What's going on?" choices for one service, each with suggested fixes, in the customer's language. */
+  async issues(serviceId: string, lang: 'en' | 'fr' = 'en') {
+    const fr = lang === 'fr';
+    return this.sql`
+      select i.id, case when ${fr} then coalesce(i.name_fr, i.name) else i.name end as name,
+             coalesce((select json_agg(json_build_object('id', s.id,
+                         'title', case when ${fr} then coalesce(s.title_fr, s.title) else s.title end,
+                         'steps', case when ${fr} then coalesce(s.steps_fr, s.steps) else s.steps end) order by s.sort_order, s.created_at)
+                       from public.issue_solutions s where s.issue_id = i.id), '[]'::json) as solutions
+      from public.service_issues i
+      where i.service_id = ${serviceId}::uuid and i.is_active
+      order by i.sort_order, i.name`;
+  }
+
+  /** The customer's requests, newest first, with the technician's name once one is assigned. */
+  async mine(user: AuthUser) {
+    return this.sql`
+      select j.id, j.status, j.title, j.delivery_mode, j.price_cents, j.currency, j.created_at, j.updated_at,
+             p.full_name as technician_name,
+             exists (select 1 from public.reviews r where r.job_id = j.id) as has_review
+      from public.jobs j left join public.profiles p on p.id = j.assigned_technician_id
+      where j.customer_id = ${user.id}::uuid and j.status <> 'draft'
+      order by j.created_at desc limit 100`;
+  }
+
+  /**
+   * What a customer may see about a technician before hiring: first name, intro, rating, jobs done, skills and recent
+   * reviews. Only for a technician who is on this job's list (or assigned to it), never contact details.
+   */
+  async technicianProfile(jobId: string, techId: string, user: AuthUser) {
+    const job = await this.load(jobId);
+    if (job.customer_id !== user.id && user.role !== 'admin') throw new NotFoundException('Job not found');
+    let candidate: { etaMinutes: number; distanceKm: number | null; matchScore: number } | null = null;
+    if (job.assigned_technician_id !== techId) {
+      const ranked = job.status === 'searching' ? await rankCandidates(this.sql, jobId, this.cfg) : [];
+      const c = ranked.find((r) => r.technicianId === techId);
+      if (!c) throw new NotFoundException('That technician is no longer available');
+      candidate = { etaMinutes: c.etaMinutes, distanceKm: c.distanceMeters == null ? null : Math.round(c.distanceMeters / 100) / 10, matchScore: Math.round(c.score * 100) };
+    }
+    const [t] = await this.sql<{ name: string | null; bio: string | null; rating_avg: number | null; rating_count: number; jobs_completed: number; member_since: Date }[]>`
+      select split_part(coalesce(p.full_name, ''), ' ', 1) as name, t.bio, t.rating_avg::float as rating_avg, t.rating_count,
+             t.jobs_completed, t.created_at as member_since
+      from public.technicians t join public.profiles p on p.id = t.id where t.id = ${techId}::uuid`;
+    if (!t) throw new NotFoundException('Technician not found');
+    const skills = await this.sql<{ name: string; proficiency: number }[]>`
+      select k.name, ts.proficiency from public.technician_skills ts join public.skills k on k.id = ts.skill_id
+      where ts.technician_id = ${techId}::uuid order by ts.proficiency desc, k.name limit 12`;
+    const reviews = await this.sql<{ rating: number; comment: string | null; created_at: Date }[]>`
+      select rating, comment, created_at from public.reviews where technician_id = ${techId}::uuid
+      order by created_at desc limit 5`;
+    return { technicianId: techId, ...t, skills, reviews, ...candidate };
   }
 
   async skills(lang: 'en' | 'fr' = 'en') {
@@ -172,17 +226,22 @@ export class JobsService {
     if (!service.delivery_modes.includes(input.deliveryMode)) {
       throw new BadRequestException(`This service is not offered ${input.deliveryMode === 'remote' ? 'remotely' : 'on site'}`);
     }
+    // Only keep issues that really belong to this service.
+    const issueIds = input.issueIds?.length
+      ? (await this.sql<{ id: string }[]>`select id from public.service_issues
+           where service_id = ${service.id}::uuid and id = any(${input.issueIds}::uuid[])`).map((r) => r.id)
+      : [];
     const [row] = await this.sql<{ id: string }[]>`
       insert into public.jobs (customer_id, organization_id, service_id, category_id, market_id, tax_country_code, tax_region_code,
                                title, description, required_skill_ids, delivery_mode, price_cents, currency, location, address_text, match_mode,
-                               ai_summary, ai_self_help_shown)
+                               ai_summary, ai_self_help_shown, issue_ids)
       values (${user.id}::uuid, ${input.organizationId ?? null}::uuid, ${service.id}::uuid, ${service.category_id}::uuid, ${market.id}::uuid,
               ${market.country_code}, ${market.region ?? input.regionCode?.toUpperCase() ?? null}, ${input.title ?? service.name},
               ${input.description ?? null}, ${service.required_skill_ids}::uuid[], ${input.deliveryMode}::public.delivery_mode,
               ${service.price_cents}, ${service.currency!},
               extensions.st_setsrid(extensions.st_makepoint(${input.lng}, ${input.lat}), 4326)::extensions.geography,
               ${input.deliveryMode === 'onsite' ? (input.addressText ?? null) : null}, ${input.matchMode}::public.match_mode,
-              ${input.aiSummary ?? null}, ${input.aiSelfHelpShown ?? false})
+              ${input.aiSummary ?? null}, ${input.aiSelfHelpShown ?? false}, ${issueIds}::uuid[])
       returning id`;
     return this.load(row!.id);
   }
