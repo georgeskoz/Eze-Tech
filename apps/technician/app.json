@@ -16,7 +16,11 @@
       "infoPlist": {
         "UIBackgroundModes": [
           "remote-notification"
-        ]
+        ],
+        "CFBundleAllowMixedLocalizations": true
+      },
+      "config": {
+        "usesNonExemptEncryption": false
       }
     },
     "android": {
@@ -32,7 +36,10 @@
         "expo-location",
         {
           "isAndroidBackgroundLocationEnabled": true,
-          "locationWhenInUsePermission": "Eze Tech Pro uses your location to send you nearby jobs."
+          "locationWhenInUsePermission": "Eze Tech Pro uses your location while you are online to send you nearby jobs and show customers your arrival time.",
+          "locationAlwaysAndWhenInUsePermission": "Eze Tech Pro uses your location while you are online, even when the app is closed, so nearby customers can reach you and see your arrival time.",
+          "locationAlwaysPermission": "Eze Tech Pro uses your location while you are online, even when the app is closed, so nearby customers can reach you and see your arrival time.",
+          "motionUsagePermission": false
         }
       ],
       [
@@ -67,6 +74,9 @@
         "projectId": ""
       }
     },
-    "icon": "./assets/icon.png"
+    "icon": "./assets/icon.png",
+    "locales": {
+      "fr": "./locales/fr.json"
+    }
   }
 }
