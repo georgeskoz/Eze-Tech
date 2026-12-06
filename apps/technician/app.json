@@ -64,7 +64,8 @@
           "photosPermission": false,
           "microphonePermission": false
         }
-      ]
+      ],
+      "./plugins/withFrenchIosStringsLint"
     ],
     "experiments": {
       "typedRoutes": true
