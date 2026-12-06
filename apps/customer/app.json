@@ -45,7 +45,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#FFFFFF"
         }
-      ]
+      ],
+      "./plugins/withNoReleaseLint"
     ],
     "experiments": {
       "typedRoutes": true
