@@ -20,6 +20,8 @@ import { MeController } from './me/me.controller.js';
 import { PaymentsController } from './payments/payments.controller.js';
 import { PaymentsService } from './payments/payments.service.js';
 import { stripeGatewayFromEnv } from './payments/gateway.js';
+import { RepeatAccountsController } from './accounts/repeat-accounts.controller.js';
+import { RepeatAccountsService } from './accounts/repeat-accounts.service.js';
 
 @Controller('health')
 class HealthController {
@@ -33,7 +35,7 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, CatalogController, JobsController, OffersController, TechniciansController, InvoicesController, LegalController, OrganizationsController, DevicesController, AssistController, AdminController, DisputesController, MeController, PaymentsController],
+  controllers: [HealthController, CatalogController, JobsController, OffersController, TechniciansController, InvoicesController, LegalController, OrganizationsController, DevicesController, AssistController, AdminController, DisputesController, MeController, PaymentsController, RepeatAccountsController],
   providers: [
     { provide: SQL, useFactory: () => createSql() },
     { provide: DISPATCH_CONFIG, useFactory: () => dispatchConfigFromEnv() },
@@ -43,6 +45,7 @@ class HealthController {
     // Card payments are on when the server has a Stripe secret key (STRIPE_SECRET_KEY), off otherwise.
     { provide: PAYMENTS, useFactory: () => stripeGatewayFromEnv() },
     PaymentsService,
+    RepeatAccountsService,
     JobsService,
     LegalService,
     { provide: APP_GUARD, useClass: AuthGuard },

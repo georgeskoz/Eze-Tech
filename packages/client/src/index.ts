@@ -411,6 +411,45 @@ export interface AdminJobDetail extends Omit<AdminJobRow, 'customer_name' | 'tec
   messages: { id: number; body: string; created_at: string; sender: string | null; sender_role: 'customer' | 'technician' }[];
   review: { rating: number; comment: string | null; created_at: string } | null;
 }
+export type RepeatSignal = 'email' | 'device' | 'card' | 'address' | 'name_postal' | 'gst_hst' | 'qst';
+/** What two accounts share, in plain words for the admin portal. */
+export const REPEAT_SIGNALS: Record<RepeatSignal, string> = {
+  email: 'Same email',
+  device: 'Same phone (device)',
+  card: 'Same payment card',
+  address: 'Same home address',
+  name_postal: 'Same name and postal code',
+  gst_hst: 'Same GST/HST number',
+  qst: 'Same QST number',
+};
+export interface RepeatPerson {
+  id: string;
+  role: 'customer' | 'technician' | 'admin';
+  full_name: string | null;
+  phone: string | null;
+  email: string | null;
+  avatar_url: string | null;
+  created_at: string;
+  banned_at: string | null;
+  is_blocked: boolean;
+  technician_status: TechnicianStatus | null;
+  review_note: string | null;
+  block_note: string | null;
+}
+export interface RepeatMatch {
+  id: number;
+  kinds: RepeatSignal[];
+  status: 'open' | 'same_person' | 'not_same';
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  reviewed_at: string | null;
+  /** The new (or other) account. */
+  account: RepeatPerson;
+  /** The blocked or suspended account it looks like. */
+  matched_account: RepeatPerson;
+}
+
 export interface AdminCustomerRow {
   id: string;
   full_name: string | null;
@@ -625,6 +664,8 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       removeAddress: (id: string) => call<{ removed: boolean }>('DELETE', `/me/addresses/${id}`),
       /** Deletes the account for good. Job and invoice records are kept without the name (tax law). */
       deleteAccount: () => call<{ deleted: boolean }>('DELETE', '/me'),
+      /** Phone id for repeat-account checks (stored only as a one-way hash). */
+      reportDevice: (input: { deviceId: string; platform: 'android' | 'ios' }) => call<{ ok: boolean }>('POST', '/me/device', input),
     },
     devices: {
       register: (input: { token: string; platform: 'ios' | 'android' | 'web'; app: 'customer' | 'technician'; ringCapable?: boolean }) =>
@@ -676,6 +717,10 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       disputes: (status: 'open' | 'resolved' = 'open') => call<AdminDispute[]>('GET', `/admin/disputes?status=${status}`),
       resolveDispute: (id: string, input: { outcome: DisputeOutcome; refundCents?: number; note: string }) =>
         call<Dispute>('POST', `/admin/disputes/${id}/resolve`, input),
+      repeatAccounts: (status: 'open' | 'all' = 'open') => call<RepeatMatch[]>('GET', `/admin/repeat-accounts?status=${status}`),
+      repeatAccountsOpen: () => call<{ open: number }>('GET', '/admin/repeat-accounts/count'),
+      decideRepeat: (id: number, decision: 'same_person' | 'not_same', note?: string) =>
+        call<{ id: number; status: string }>('POST', `/admin/repeat-accounts/${id}`, { decision, note }),
       customers: (q?: string) => call<AdminCustomerRow[]>('GET', `/admin/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`),
       payments: (view: 'attention' | 'all' = 'attention') => call<AdminPaymentRow[]>('GET', `/admin/payments?view=${view}`),
       retryPayments: () => call<{ released: number; captured: number; paid: number; refunded: number }>('POST', '/admin/payments/retry'),

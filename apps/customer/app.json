@@ -66,12 +66,20 @@
     },
     "extra": {
       "eas": {
-        "projectId": ""
+        "projectId": "15bc896b-3723-45f6-b6cf-6acd6ada6f11"
       }
     },
     "icon": "./assets/icon.png",
     "locales": {
       "fr": "./locales/fr.json"
+    },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/15bc896b-3723-45f6-b6cf-6acd6ada6f11",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
     }
   }
 }

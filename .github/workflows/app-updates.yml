@@ -1,0 +1,76 @@
+# Sends app changes to phones over the air (EAS Update), with no new build or download.
+# - Every merge to main that changes the apps sends an update to the "preview" channel (the test APKs) automatically.
+# - "Run workflow" sends one by hand, to preview or to production (store builds).
+# Phones get it the next time the app is opened (it downloads in the background and is used on the following open).
+# Only changes to screens, text and logic can go this way. A change to native parts (a new package with phone code,
+# permissions, icons, splash, app.json) needs a new build: the update is then kept for builds that match it
+# ("fingerprint" runtime version), so an old build never gets code it can't run.
+# Secret: EXPO_TOKEN (same as Phone app builds).
+name: App updates (no new build)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/customer/**
+      - apps/technician/**
+      - packages/client/**
+      - packages/shared/**
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Which app
+        type: choice
+        options: [both, customer, technician]
+        default: both
+      channel:
+        description: "preview = test APKs; production = store builds"
+        type: choice
+        options: [preview, production]
+        default: preview
+
+concurrency:
+  group: app-updates-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [customer, technician]
+    env:
+      WANTED: ${{ github.event_name == 'push' || inputs.app == 'both' || inputs.app == matrix.app }}
+      CHANNEL: ${{ inputs.channel || 'preview' }}
+    steps:
+      - name: Skip the app that was not chosen
+        if: env.WANTED != 'true'
+        run: echo "skipping ${{ matrix.app }}"
+      - uses: actions/checkout@v4
+        if: env.WANTED == 'true'
+      - uses: pnpm/action-setup@v4
+        if: env.WANTED == 'true'
+      - uses: actions/setup-node@v4
+        if: env.WANTED == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: expo/expo-github-action@v8
+        if: env.WANTED == 'true'
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+        if: env.WANTED == 'true'
+      - run: pnpm --filter @eze/client --filter @eze/shared build
+        if: env.WANTED == 'true'
+      - name: Send the update
+        if: env.WANTED == 'true'
+        working-directory: apps/${{ matrix.app }}
+        run: |
+          # The same public settings the builds use (server address, Supabase public key), from eas.json.
+          eval "$(jq -r '.build.base.env | to_entries[] | "export \(.key)=\(.value | @sh)"' eas.json)"
+          MSG="$(git log -1 --pretty=%s | cut -c1-200)"
+          eas update --channel "$CHANNEL" --message "$MSG" --non-interactive

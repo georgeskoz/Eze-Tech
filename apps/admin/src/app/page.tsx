@@ -4,6 +4,7 @@ import { formatPrice, locale, t } from '@eze/client';
 import { jobStatus, techStatus } from '@/lib/lang';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { api } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
 
 interface JobRow {
@@ -87,6 +88,7 @@ export default function AdminHome() {
           <Link href="/disputes">{t('Problems')}</Link>
           <Link href="/payments">{t('Payments')}</Link>
           <Link href="/technicians">{t('Technicians')}</Link>
+          <RepeatLink />
           <Link href="/prices">{t('Services & prices')}</Link>
           <Link href="/issues">{t('Issues & suggested fixes')}</Link>
           <Link href="/invoices">{t('Invoices')}</Link>
@@ -128,5 +130,19 @@ export default function AdminHome() {
         </tbody>
       </table>
     </main>
+  );
+}
+
+/** "Repeat accounts" link, with how many possible repeat accounts are waiting for a look. */
+function RepeatLink() {
+  const [open, setOpen] = useState(0);
+  useEffect(() => {
+    api.admin.repeatAccountsOpen().then((r) => setOpen(r.open)).catch(() => {});
+  }, []);
+  return (
+    <Link href="/repeat-accounts">
+      {t('Repeat accounts')}
+      {open > 0 && <span className="pill" style={{ background: '#fdecec', color: '#c2410c', marginLeft: 4 }}>{open}</span>}
+    </Link>
   );
 }

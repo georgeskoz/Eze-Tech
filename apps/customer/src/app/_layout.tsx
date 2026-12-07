@@ -5,12 +5,14 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { initLang, useLang, useSyncLangToAccount } from '@/lib/i18n';
 import { usePushTaps } from '@/lib/push';
+import { useReportDevice } from '@/lib/reportDevice';
 import { useSession } from '@/lib/useSession';
 
 export default function RootLayout() {
   const session = useSession();
   const segments = useSegments();
   usePushTaps(!!session);
+  useReportDevice(!!session);
   const [langReady, setLangReady] = useState(false);
   useEffect(() => {
     void initLang().finally(() => setLangReady(true));
