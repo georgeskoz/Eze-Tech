@@ -29,6 +29,9 @@ const FR: Record<string, string> = {
   'Job cancelled': 'Service annulé',
   'The customer cancelled "{title}".': 'Le client a annulé « {title} ».',
   'Your request was cancelled': 'Votre demande a été annulée',
+  "Your technician can't take this job": 'Votre technicien ne peut pas prendre ce service',
+  "We're finding you another technician now.": 'Nous vous trouvons un autre technicien.',
+  'Open the app to choose another technician.': "Ouvrez l'appli pour choisir un autre technicien.",
 };
 
 export function tr(lang: Lang, en: string, vars?: Record<string, string | number | null | undefined>): string {

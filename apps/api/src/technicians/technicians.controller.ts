@@ -5,6 +5,7 @@ import { CurrentUser, Roles, type AuthUser } from '../auth/auth.guard.js';
 import { SQL } from '../common/tokens.js';
 import { LegalService } from '../legal/legal.controller.js';
 import { parse } from '../common/zod.js';
+import { HANDBACK_REASONS, JobsService } from '../jobs/jobs.service.js';
 
 const Online = z.object({ online: z.boolean() });
 const Location = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
@@ -32,6 +33,8 @@ const Report = z.object({
 const RateCustomer = z.object({ rating: z.number().int().min(1).max(5), comment: z.string().trim().max(500).optional() });
 const ACTIVE = ['accepted', 'en_route', 'arrived', 'in_progress', 'pending_completion'];
 const DONE = ['completed', 'paid', 'reviewed'];
+const HandBack = z.object({ reason: z.enum(HANDBACK_REASONS), note: z.string().trim().max(500).optional() })
+  .refine((h) => h.reason !== 'other' || (h.note ?? '').length >= 3, { message: 'Please say why' });
 const Review = z.object({ note: z.string().trim().min(3).max(1000) });
 const ListQuery = z.object({ status: z.enum(['pending_review', 'approved', 'suspended', 'rejected']).optional() });
 
@@ -40,6 +43,7 @@ export class TechniciansController {
   constructor(
     @Inject(SQL) private readonly sql: Sql,
     @Inject(LegalService) private readonly legal: LegalService,
+    @Inject(JobsService) private readonly jobService: JobsService,
   ) {}
 
   @Get('me')
@@ -73,7 +77,8 @@ export class TechniciansController {
              extensions.st_y(j.location::extensions.geometry) as lat, extensions.st_x(j.location::extensions.geometry) as lng,
              split_part(coalesce(p.full_name, ''), ' ', 1) as customer_first_name, o.legal_name as business_name,
              round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int as payout_cents,
-             j.accepted_at
+             j.accepted_at,
+             j.accepted_at + make_interval(mins => coalesce(public.setting_text('technician_review_minutes')::int, 10)) as review_until
       from public.jobs j
       join public.profiles p on p.id = j.customer_id
       left join public.organizations o on o.id = j.organization_id
@@ -160,6 +165,7 @@ export class TechniciansController {
              split_part(coalesce(p.full_name, ''), ' ', 1) as customer_first_name, o.legal_name as business_name,
              round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int as payout_cents,
              j.accepted_at, j.completed_at, j.created_at, j.completion_outcome, j.completion_notes,
+             j.accepted_at + make_interval(mins => coalesce(public.setting_text('technician_review_minutes')::int, 10)) as review_until,
              coalesce(pay.transfer_status, 'none') as transfer_status,
              coalesce((select json_agg(case when ${fr} then coalesce(si.name_fr, si.name) else si.name end order by si.sort_order)
                        from public.service_issues si where si.id = any(j.issue_ids)), '[]'::json) as issues,
@@ -188,6 +194,14 @@ export class TechniciansController {
       returning id`;
     if (done.length === 0) throw new ConflictException('You can send the report once the work has started');
     return { saved: true };
+  }
+
+  /** "I can't do this job": the job goes back to searching and the next technician gets it. */
+  @Post('me/jobs/:id/hand-back')
+  @Roles('technician')
+  async handBack(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const h = parse(HandBack, body);
+    return this.jobService.handBack(id, user, h.reason, h.note || undefined);
   }
 
   /** The technician rates the customer once the job is done (old "Rating"). Only admins see these. */

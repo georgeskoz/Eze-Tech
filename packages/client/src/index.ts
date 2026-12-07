@@ -96,6 +96,8 @@ export interface Job {
   /** The technician's finishing report. */
   completion_outcome?: CompletionOutcome | null;
   completion_notes?: string | null;
+  /** How many times a technician handed this job back (the customer is then asked to pick again). */
+  handback_count?: number;
 }
 
 /** What the customer sees about their technician. live is only set while an on-site tech is on the way. */
@@ -120,7 +122,20 @@ export interface ActiveJob {
   payout_cents: number | null;
   customer_first_name: string | null;
   business_name: string | null;
+  accepted_at?: string | null;
+  /** Until then the technician can read the job, message the customer, and hand it back without it counting against them. */
+  review_until?: string | null;
 }
+
+/** Why a technician hands a job back. */
+export type HandBackReason = 'cant_fix' | 'not_my_skills' | 'cant_get_there' | 'customer_unreachable' | 'other';
+export const HANDBACK_REASONS: { value: HandBackReason; label: string }[] = [
+  { value: 'cant_fix', label: "I can't fix this problem" },
+  { value: 'not_my_skills', label: "It's not in my skills" },
+  { value: 'cant_get_there', label: "I can't get there in time" },
+  { value: 'customer_unreachable', label: "I can't reach the customer" },
+  { value: 'other', label: 'Something else' },
+];
 
 /** What the AI helper suggests before booking. */
 export interface TriageSuggestion {
@@ -601,6 +616,8 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       jobs: (view: 'active' | 'done' | 'cancelled') => call<TechnicianJobRow[]>('GET', `/technicians/me/jobs?view=${view}`),
       job: (id: string) => call<TechnicianJobDetail>('GET', `/technicians/me/jobs/${id}?lang=${i18n.get()}`),
       report: (id: string, outcome: CompletionOutcome, notes?: string) => call<{ saved: boolean }>('POST', `/technicians/me/jobs/${id}/report`, { outcome, notes }),
+      handBack: (id: string, reason: HandBackReason, note?: string) =>
+        call<{ handedBack: boolean; countedAsCancel: boolean }>('POST', `/technicians/me/jobs/${id}/hand-back`, { reason, note }),
       rateCustomer: (id: string, rating: number, comment?: string) => call<{ rated: boolean }>('POST', `/technicians/me/jobs/${id}/rate-customer`, { rating, comment }),
       profile: () => call<TechnicianProfile>('GET', '/technicians/me/profile'),
       saveProfile: (input: TechnicianProfileInput) => call<TechnicianProfile>('PUT', '/technicians/me/profile', input),

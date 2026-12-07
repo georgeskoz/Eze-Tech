@@ -26,9 +26,16 @@ export interface JobRow {
   lng: number | null;
   offer_attempts: number;
   has_review: boolean;
+  /** How many times a technician handed this job back. */
+  handback_count?: number;
   created_at: Date;
   updated_at: Date;
 }
+
+export const HANDBACK_REASONS = ['cant_fix', 'not_my_skills', 'cant_get_there', 'customer_unreachable', 'other'] as const;
+export type HandBackReason = (typeof HANDBACK_REASONS)[number];
+/** A technician can hand a job back until the work starts. */
+export const HANDBACK_FROM: JobStatus[] = ['accepted', 'en_route', 'arrived'];
 
 /** Statuses where a technician is on the job (busy). */
 export const ACTIVE_JOB_STATUSES: JobStatus[] = ['accepted', 'en_route', 'arrived', 'in_progress', 'pending_completion'];
@@ -92,7 +99,7 @@ export class JobsService {
              required_skill_ids, address_text, extensions.st_y(location::extensions.geometry) as lat,
              extensions.st_x(location::extensions.geometry) as lng, offer_attempts,
              exists (select 1 from public.reviews r where r.job_id = jobs.id) as has_review, created_at, updated_at,
-             completion_outcome, completion_notes
+             completion_outcome, completion_notes, handback_count
       from public.jobs where id = ${id}::uuid`;
     if (!job) throw new NotFoundException('Job not found');
     return job;
@@ -313,6 +320,31 @@ export class JobsService {
     });
     await this.payments.releaseQuietly(id); // nothing is charged for a cancelled job
     return this.load(id);
+  }
+
+  /**
+   * The technician hands the job back (can't fix it, wrong skills, can't get there...). The job goes back to
+   * searching with the same card hold and the next technician gets it. Inside the review window after accepting
+   * (platform setting technician_review_minutes) it doesn't count against the technician.
+   */
+  async handBack(id: string, user: AuthUser, reason: HandBackReason, note?: string) {
+    const job = await this.load(id);
+    if (job.assigned_technician_id !== user.id) throw new NotFoundException('Job not found');
+    if (!HANDBACK_FROM.includes(job.status)) throw new ConflictException("You can't hand back a job once the work has started");
+    const result = await asActor(this.sql, user.id, async (tx) => {
+      const [w] = await tx<{ within: boolean }[]>`
+        select coalesce(accepted_at + make_interval(mins => coalesce(public.setting_text('technician_review_minutes')::int, 10)) > now(), true) as within
+        from public.jobs where id = ${id}::uuid`;
+      const within = w?.within ?? true;
+      const r = await tx`update public.jobs set status = 'searching', assigned_technician_id = null, handback_count = handback_count + 1
+                         where id = ${id}::uuid and status = ${job.status}::public.job_status and assigned_technician_id = ${user.id}::uuid`;
+      if (r.count === 0) throw new ConflictException('Job changed, please refresh');
+      await tx`insert into public.job_handbacks (job_id, technician_id, from_status, reason, note, within_review)
+               values (${id}::uuid, ${user.id}::uuid, ${job.status}::public.job_status, ${reason}, ${note ?? null}, ${within})`;
+      if (!within) await tx`update public.technicians set jobs_cancelled_by_tech = jobs_cancelled_by_tech + 1 where id = ${user.id}::uuid`;
+      return { handedBack: true, countedAsCancel: !within };
+    });
+    return result;
   }
 
   /** Chat messages on a job, oldest first. Each says whether it's mine so the app can align it. */

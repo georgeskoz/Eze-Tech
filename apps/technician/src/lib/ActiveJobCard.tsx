@@ -1,5 +1,5 @@
 import type { ActiveJob, JobStatus } from '@eze/client';
-import { BRAND, formatPrice, t } from '@eze/client';
+import { BRAND, formatPrice, locale, t } from '@eze/client';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Linking, Platform, Text, View } from 'react-native';
@@ -56,13 +56,6 @@ export function ActiveJobCard({ job, onChange, detail }: { job: ActiveJob; onCha
     }
   }
 
-  function cancel() {
-    Alert.alert(t('Cancel this job?'), t('The customer will be told and asked to request again. Cancelling often lowers your ranking.'), [
-      { text: t('Keep the job'), style: 'cancel' },
-      { text: t('Cancel job'), style: 'destructive', onPress: () => void run(() => api.jobs.cancel(job.id, 'Cancelled by technician')) },
-    ]);
-  }
-
   const customer = job.business_name
     ? t('{name} at {business}', { name: job.customer_first_name ?? t('Contact'), business: job.business_name })
     : job.customer_first_name ?? t('Customer');
@@ -77,6 +70,16 @@ export function ActiveJobCard({ job, onChange, detail }: { job: ActiveJob; onCha
         <Body>{t('Remote support: contact the customer through the app to start the session.')}</Body>
       ) : (
         <Body>{job.address_text ?? t('Location shared on the map')}</Body>
+      )}
+      {job.status === 'accepted' && job.review_until && new Date(job.review_until).getTime() > Date.now() && (
+        <View style={{ backgroundColor: '#FFF7D6', borderRadius: 12, padding: 12 }}>
+          <Body>
+            {t('Take a few minutes to read the job and message {name} if you have questions. Until {time} you can hand it back without it counting against you.', {
+              name: job.customer_first_name ?? t('the customer'),
+              time: new Date(job.review_until).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }),
+            })}
+          </Body>
+        </View>
       )}
       <Body>{t('You earn {amount}, paid through the app. Never accept cash.', { amount: formatPrice(job.payout_cents, job.currency) })}</Body>
       {job.delivery_mode === 'onsite' && ['accepted', 'en_route'].includes(job.status) && (
@@ -100,7 +103,9 @@ export function ActiveJobCard({ job, onChange, detail }: { job: ActiveJob; onCha
       )}
       {!detail && <Button label={t('Job details')} variant="ghost" icon="document-text-outline" onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })} />}
       {job.status === 'pending_completion' && <Body muted>{t("The customer has been asked to confirm. You'll be notified.")}</Body>}
-      {['accepted', 'en_route', 'arrived'].includes(job.status) && <Button label={t('Cancel job')} variant="danger" busy={busy} onPress={cancel} />}
+      {['accepted', 'en_route', 'arrived'].includes(job.status) && (
+        <Button label={t("I can't do this job")} variant="danger" busy={busy} onPress={() => router.push({ pathname: '/job/[id]/hand-back', params: { id: job.id } })} />
+      )}
     </View>
   );
 }
