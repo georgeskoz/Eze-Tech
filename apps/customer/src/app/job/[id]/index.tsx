@@ -174,6 +174,14 @@ export default function JobScreen() {
         </Card>
       )}
 
+      {searching && (job.handback_count ?? 0) > 0 && (
+        <Card tone="yellow" style={{ flexDirection: 'row', gap: 10 }}>
+          <Icon name="information-circle-outline" />
+          <Text style={{ flex: 1, color: UI.ink, lineHeight: 21 }}>
+            {t("Your first technician couldn't take this job. Your card hold stays the same and nothing extra is charged.")}
+          </Text>
+        </Card>
+      )}
       {searching && job.match_mode === 'customer_pick' && (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>

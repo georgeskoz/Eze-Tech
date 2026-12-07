@@ -44,6 +44,7 @@ interface JobInfo {
   assigned_technician_id: string | null;
   cancelled_by: string | null;
   delivery_mode: 'onsite' | 'remote';
+  match_mode: 'auto' | 'customer_pick';
   currency: string;
   payout_cents: number | null;
   tech_first_name: string | null;
@@ -63,7 +64,7 @@ export class PushNotifier implements Notifier {
 
   private async job(jobId: string): Promise<JobInfo | undefined> {
     const [j] = await this.sql<JobInfo[]>`
-      select j.id, j.title, j.customer_id, j.assigned_technician_id, j.cancelled_by, j.delivery_mode, j.currency,
+      select j.id, j.title, j.customer_id, j.assigned_technician_id, j.cancelled_by, j.delivery_mode, j.match_mode, j.currency,
              round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int as payout_cents,
              nullif(split_part(coalesce(p.full_name, ''), ' ', 1), '') as tech_first_name,
              case when j.title = s.name then coalesce(s.name_fr, j.title) else j.title end as title_fr
@@ -173,6 +174,13 @@ export class PushNotifier implements Notifier {
       case 'completed':
         await toTech((l, _n, title) => [tr(l, 'Job confirmed'), tr(l, '{title}: you earned {amount}.', { title, amount: money(job.payout_cents, job.currency, l) })]);
         return toCustomer((l, name) => [tr(l, 'Thanks! Your invoice is ready'), tr(l, 'You can share or print it from the app. Please rate {name}.', { name })]);
+      case 'searching':
+        // A technician handed the job back; the same card hold stays and the next technician gets it.
+        if (e.from !== 'accepted' && e.from !== 'en_route' && e.from !== 'arrived') return;
+        return toCustomer((l) => [
+          tr(l, "Your technician can't take this job"),
+          tr(l, job.match_mode === 'auto' ? "We're finding you another technician now." : 'Open the app to choose another technician.'),
+        ]);
       case 'expired':
         return toCustomer((l) => [tr(l, 'No technician was available'), tr(l, 'Sorry, nobody nearby could take it. Please try again in a few minutes.')]);
       case 'cancelled':

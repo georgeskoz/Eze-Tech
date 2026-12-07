@@ -228,6 +228,59 @@ describe.skipIf(!url)('API', () => {
     expect(current.body).toEqual({});
   });
 
+  it("a technician who can't do the job hands it back; it goes back to searching for the next technician", async () => {
+    const s = app.getHttpServer();
+    const [{ id: jobId }] = await sql<{ id: string }[]>`
+      insert into jobs (customer_id, title, location, status, match_mode, assigned_technician_id, price_cents, currency)
+      values (${ids.customer}, 'Hand-back test', 'SRID=4326;POINT(-73.5674 45.5019)'::geography, 'searching', 'customer_pick', null, 9900, 'cad')
+      returning id`;
+    await sql`insert into job_offers (job_id, technician_id, status, expires_at, rank) values (${jobId}, ${ids.tech}, 'accepted', now(), 1)`;
+    await sql`update jobs set status = 'offered' where id = ${jobId}`;
+    await sql`update jobs set status = 'accepted', assigned_technician_id = ${ids.tech} where id = ${jobId}`;
+    const [{ jobs_cancelled_by_tech: before }] = await sql<{ jobs_cancelled_by_tech: number }[]>`select jobs_cancelled_by_tech from technicians where id = ${ids.tech}`;
+
+    // The review window shows on the technician's job; the tech can message the customer right away.
+    const active = await request(s).get('/technicians/me/jobs/active').set(await auth('tech')).expect(200);
+    expect(new Date(active.body.review_until).getTime()).toBeGreaterThan(Date.now());
+    await request(s).post(`/jobs/${jobId}/messages`).set(await auth('tech')).send({ body: 'Which printer model is it?' }).expect(201);
+
+    // Only the assigned technician can hand it back; "other" needs a reason.
+    await request(s).post(`/technicians/me/jobs/${jobId}/hand-back`).set(await auth('customer')).send({ reason: 'cant_fix' }).expect(403);
+    await request(s).post(`/technicians/me/jobs/${jobId}/hand-back`).set(await auth('tech')).send({ reason: 'other' }).expect(400);
+    const r = await request(s).post(`/technicians/me/jobs/${jobId}/hand-back`).set(await auth('tech')).send({ reason: 'not_my_skills' }).expect(201);
+    expect(r.body).toEqual({ handedBack: true, countedAsCancel: false });
+
+    const job = await request(s).get(`/jobs/${jobId}`).set(await auth('customer')).expect(200);
+    expect(job.body).toMatchObject({ status: 'searching', assigned_technician_id: null, handback_count: 1 });
+    const [{ jobs_cancelled_by_tech: after }] = await sql<{ jobs_cancelled_by_tech: number }[]>`select jobs_cancelled_by_tech from technicians where id = ${ids.tech}`;
+    expect(after).toBe(before); // inside the review window: no penalty
+    // The same technician isn't offered the job again, and can't hand it back twice.
+    const cands = await request(s).get(`/jobs/${jobId}/candidates`).set(await auth('customer')).expect(200);
+    expect(cands.body.map((c: { technicianId: string }) => c.technicianId)).not.toContain(ids.tech);
+    await request(s).post(`/technicians/me/jobs/${jobId}/hand-back`).set(await auth('tech')).send({ reason: 'cant_fix' }).expect(404);
+    const [hb] = await sql`select reason, within_review, from_status from job_handbacks where job_id = ${jobId}`;
+    expect(hb).toMatchObject({ reason: 'not_my_skills', within_review: true, from_status: 'accepted' });
+
+    // After the review window it counts as a cancellation; once the work has started it can't be handed back.
+    const [{ id: job2 }] = await sql<{ id: string }[]>`
+      insert into jobs (customer_id, title, location, status, match_mode, price_cents, currency)
+      values (${ids.customer}, 'Hand-back late', 'SRID=4326;POINT(-73.5674 45.5019)'::geography, 'searching', 'customer_pick', 9900, 'cad') returning id`;
+    await sql`update jobs set status = 'offered' where id = ${job2}`;
+    await sql`update jobs set status = 'accepted', assigned_technician_id = ${ids.tech} where id = ${job2}`;
+    await sql`update jobs set status = 'en_route', accepted_at = now() - interval '30 minutes' where id = ${job2}`;
+    const late = await request(s).post(`/technicians/me/jobs/${job2}/hand-back`).set(await auth('tech')).send({ reason: 'cant_get_there' }).expect(201);
+    expect(late.body.countedAsCancel).toBe(true);
+    const [{ jobs_cancelled_by_tech: after2 }] = await sql<{ jobs_cancelled_by_tech: number }[]>`select jobs_cancelled_by_tech from technicians where id = ${ids.tech}`;
+    expect(after2).toBe(before + 1);
+    await sql`update jobs set status = 'offered' where id = ${job2}`;
+    await sql`update jobs set status = 'accepted', assigned_technician_id = ${ids.tech} where id = ${job2}`;
+    await sql`update jobs set status = 'en_route' where id = ${job2}`;
+    await sql`update jobs set status = 'arrived' where id = ${job2}`;
+    await sql`update jobs set status = 'in_progress' where id = ${job2}`;
+    await request(s).post(`/technicians/me/jobs/${job2}/hand-back`).set(await auth('tech')).send({ reason: 'cant_fix' }).expect(409);
+    await sql`update jobs set status = 'cancelled' where id in (${jobId}, ${job2})`;
+  });
+
   it('a traveller in LA gets LA prices; on-site needs a local tech, remote reaches a tech anywhere', async () => {
     const s = app.getHttpServer();
     const la = { lat: 34.05, lng: -118.25, countryCode: 'US' };
