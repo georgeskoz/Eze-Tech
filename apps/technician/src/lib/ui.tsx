@@ -236,7 +236,10 @@ export function Stars({ avg, count }: { avg: number | null; count?: number }) {
   );
 }
 
-export function Avatar({ name, size = 64 }: { name?: string | null; size?: number }) {
+export function Avatar({ name, size = 64, uri }: { name?: string | null; size?: number; uri?: string | null }) {
+  if (uri) {
+    return <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: UI.yellowSoft }} accessibilityLabel={name ?? undefined} />;
+  }
   const initials = (name ?? '')
     .split(/\s+/)
     .filter(Boolean)

@@ -38,7 +38,7 @@ export default function TechnicianProfileScreen() {
     <Page header footer={canHire ? <Button label={t('Hire {name}', { name: p.name ?? t('this technician') })} variant="green" icon="flash-outline" busy={busy} onPress={hire} /> : undefined}>
       <Stack.Screen options={{ title: p.name ?? t('Technician') }} />
       <View style={{ alignItems: 'center', gap: 8 }}>
-        <Avatar name={p.name} size={88} />
+        <Avatar name={p.name} uri={p.avatar_url} size={88} />
         <Text style={{ fontSize: 24, fontWeight: '800', color: UI.ink }}>{p.name ?? t('Technician')}</Text>
         <Stars avg={p.rating_avg} count={p.rating_count} />
         {p.matchScore != null && <Badge label={t('{n}% match', { n: p.matchScore })} tone="green" />}

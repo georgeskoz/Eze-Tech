@@ -165,8 +165,8 @@ export class JobsService {
       if (!c) throw new NotFoundException('That technician is no longer available');
       candidate = { etaMinutes: c.etaMinutes, distanceKm: c.distanceMeters == null ? null : Math.round(c.distanceMeters / 100) / 10, matchScore: Math.round(c.score * 100) };
     }
-    const [t] = await this.sql<{ name: string | null; bio: string | null; rating_avg: number | null; rating_count: number; jobs_completed: number; member_since: Date }[]>`
-      select split_part(coalesce(p.full_name, ''), ' ', 1) as name, t.bio, t.rating_avg::float as rating_avg, t.rating_count,
+    const [t] = await this.sql<{ name: string | null; avatar_url: string | null; bio: string | null; rating_avg: number | null; rating_count: number; jobs_completed: number; member_since: Date }[]>`
+      select split_part(coalesce(p.full_name, ''), ' ', 1) as name, p.avatar_url, t.bio, t.rating_avg::float as rating_avg, t.rating_count,
              t.jobs_completed, t.created_at as member_since
       from public.technicians t join public.profiles p on p.id = t.id where t.id = ${techId}::uuid`;
     if (!t) throw new NotFoundException('Technician not found');
@@ -281,9 +281,15 @@ export class JobsService {
     if (job.customer_id !== user.id && user.role !== 'admin') throw new NotFoundException('Job not found');
     if (job.status !== 'searching') return [];
     const ranked = await rankCandidates(this.sql, id, this.cfg);
+    const ids = ranked.map((c) => c.technicianId);
+    const photos = new Map(
+      (await this.sql<{ id: string; avatar_url: string | null }[]>`select id, avatar_url from public.profiles where id = any(${ids}::uuid[])`)
+        .map((r) => [r.id, r.avatar_url]),
+    );
     return ranked.map((c) => ({
       technicianId: c.technicianId,
       name: c.fullName,
+      avatarUrl: photos.get(c.technicianId) ?? null,
       etaMinutes: c.etaMinutes,
       distanceKm: c.distanceMeters == null ? null : Math.round(c.distanceMeters / 100) / 10,
       ratingAvg: c.ratingAvg,

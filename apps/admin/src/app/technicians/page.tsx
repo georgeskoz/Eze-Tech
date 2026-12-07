@@ -1,6 +1,6 @@
 'use client';
 import type { TechnicianProfile, TechnicianStatus } from '@eze/client';
-import { DOCUMENT_KINDS, locale, t } from '@eze/client';
+import { DOCUMENT_KINDS, ID_TYPES, locale, t } from '@eze/client';
 import { techStatus } from '@/lib/lang';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -82,6 +82,10 @@ export default function Technicians() {
         {rows?.map((p) => (
           <section key={p.id} style={{ background: '#fff', borderRadius: 12, padding: 18, display: 'grid', gap: 8 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                {p.avatar_url
+                  ? <img src={p.avatar_url} alt={t('Selfie')} width={64} height={64} style={{ borderRadius: 32, objectFit: 'cover' }} />
+                  : <div title={t('No selfie yet')} style={{ width: 64, height: 64, borderRadius: 32, background: '#fdf7d6', display: 'grid', placeItems: 'center', fontSize: 12 }}>{t('No selfie')}</div>}
               <div>
                 <strong style={{ fontSize: 18 }}>{p.full_name ?? t('No name yet')}</strong>{' '}
                 <span className="pill">{techStatus(p.status)}</span>
@@ -89,6 +93,19 @@ export default function Technicians() {
                   {[p.phone, p.email].filter(Boolean).join(' · ')}
                   {p.submitted_at ? ` · ${t('sent {date}', { date: new Date(p.submitted_at).toLocaleString(locale()) })}` : ` · ${t('not sent yet')}`}
                 </div>
+                {p.home_city && (
+                  <div className="muted">
+                    {[p.home_street, p.home_city, p.home_region_code, p.home_postal_code, p.home_country_code].filter(Boolean).join(', ')}
+                  </div>
+                )}
+                <div className="muted">
+                  {p.adult_confirmed_at ? t('Confirmed 18 or older') : t('Has not confirmed 18 or older')}
+                  {' · '}
+                  {p.tax_registered
+                    ? [t('GST/HST {n}', { n: p.gst_hst_number ?? '—' }), p.qst_number ? t('QST {n}', { n: p.qst_number }) : null, p.business_name].filter(Boolean).join(' · ')
+                    : t('Not registered for sales tax')}
+                </div>
+              </div>
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'start' }}>
                 {p.status !== 'approved' && (
@@ -130,7 +147,9 @@ export default function Technicians() {
               {p.documents.length === 0 && <span>{t('none')}</span>}
               {p.documents.map((d) => (
                 <button key={d.id} onClick={() => openDoc(d.storage_path)} style={{ background: '#f7f7f5', border: '1px solid #ddd', padding: '4px 10px' }}>
-                  {t(DOCUMENT_KINDS.find((k) => k.kind === d.kind)?.label ?? d.kind).replace(t(' (required)'), '')} · {t(DOC_STATUS_TEXT[d.status] ?? d.status)}
+                  {t(DOCUMENT_KINDS.find((k) => k.kind === d.kind)?.label ?? d.kind).replace(t(' (required)'), '')}
+                  {d.id_type ? ` · ${t(ID_TYPES.find((i) => i.value === d.id_type)?.label ?? d.id_type)}` : ''}
+                  {d.side ? ` · ${d.side === 'front' ? t('Front') : t('Back')}` : ''} · {t(DOC_STATUS_TEXT[d.status] ?? d.status)}
                 </button>
               ))}
             </div>
