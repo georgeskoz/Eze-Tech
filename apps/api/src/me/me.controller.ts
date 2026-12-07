@@ -3,6 +3,7 @@ import type { Sql } from '@eze/db';
 import { z } from 'zod';
 import { CurrentUser, type AuthUser } from '../auth/auth.guard.js';
 import { SQL } from '../common/tokens.js';
+import { RepeatAccountsService } from '../accounts/repeat-accounts.service.js';
 import { parse } from '../common/zod.js';
 
 const Profile = z
@@ -11,6 +12,11 @@ const Profile = z
     locale: z.enum(['en', 'fr']).optional(),
   })
   .refine((v) => v.fullName !== undefined || v.locale !== undefined, { message: 'Nothing to update' });
+const Device = z.object({
+  /** Android ID (per app install signing key) or iOS identifier for vendor: survives a new phone number, not a new phone. */
+  deviceId: z.string().trim().min(8).max(128),
+  platform: z.enum(['ios', 'android']),
+});
 const Address = z.object({
   label: z.string().trim().max(40).optional(),
   addressText: z.string().trim().min(5).max(300),
@@ -70,7 +76,18 @@ export async function purgeFromSupabase(userId: string, docPaths: string[], env 
 @Controller('me')
 export class MeController {
   private readonly log = new Logger('MeController');
-  constructor(@Inject(SQL) private readonly sql: Sql) {}
+  constructor(
+    @Inject(SQL) private readonly sql: Sql,
+    @Inject(RepeatAccountsService) private readonly repeat: RepeatAccountsService,
+  ) {}
+
+  /** The apps report the phone's id once per sign-in (repeat-account checks; stored only as a one-way hash). */
+  @Post('device')
+  async device(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const d = parse(Device, body);
+    await this.repeat.record(user.id, [{ kind: 'device', value: `${d.platform}:${d.deviceId}` }]);
+    return { ok: true };
+  }
 
   @Get()
   async me(@CurrentUser() user: AuthUser) {
@@ -111,6 +128,7 @@ export class MeController {
         }
       }
     });
+    await this.repeat.refreshProfile(user.id);
     return this.me(user);
   }
 
@@ -161,6 +179,7 @@ export class MeController {
       paths = row?.paths ?? [];
       // Names from the newer sign-up columns are erased too.
       await this.sql`update public.profiles set first_name = null, last_name = null where id = ${user.id}::uuid`;
+      await this.repeat.forget(user.id);
     } catch (e) {
       if ((e as Error).message.includes('ACTIVE_JOB')) throw new ConflictException('Please finish or cancel your current job first.');
       throw e;

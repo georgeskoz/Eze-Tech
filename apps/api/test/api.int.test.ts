@@ -637,4 +637,87 @@ describe.skipIf(!url)('API', () => {
     await request(s).put('/me').set(await auth('customer')).send({}).expect(400);
     await request(s).put('/me').set(await auth('customer')).send({ locale: 'en' }).expect(200);
   });
+  it('repeat accounts: a blocked person signing up again with a new number is flagged for an admin, not blocked', async () => {
+    const s = app.getHttpServer();
+    const banned = '00000000-0000-4000-8000-0000000000e1';
+    const comeback = '00000000-0000-4000-8000-0000000000e2';
+    const stranger = '00000000-0000-4000-8000-0000000000e3';
+    await sql`insert into auth.users (id, phone, raw_user_meta_data) values
+      (${banned}, '+15550002001', '{}'), (${comeback}, '+15550002002', '{}'), (${stranger}, '+15550002003', '{}')`;
+    const as = async (id: string) => ({ Authorization: `Bearer ${await token(id)}` });
+    const signup = (email: string, street: string, postalCode: string, firstName = 'Rob', lastName = 'Banks') => ({
+      accountType: 'personal', firstName, lastName, email,
+      address: { countryCode: 'CA', regionCode: 'ON', city: 'Ottawa', street, postalCode, lat: 45.42, lng: -75.69 },
+    });
+
+    await request(s).post('/me/signup').set(await as(banned)).send(signup('Rob.Banks+eze@Gmail.com', '12 Elm Street', 'K1A 0B1')).expect(201);
+    await request(s).post('/me/device').set(await as(banned)).send({ deviceId: 'android-abc-123', platform: 'android' }).expect(201);
+    await request(s).post('/me/device').set(await as(banned)).send({ deviceId: 'x', platform: 'android' }).expect(400);
+    // no hashes leave the server, and the values themselves are never stored
+    const stored = await sql<{ kind: string; value_hash: string }[]>`select kind, value_hash from account_signals where user_id = ${banned} order by kind`;
+    expect(stored.map((r) => r.kind)).toEqual(['address', 'device', 'email', 'name_postal']);
+    expect(stored.every((r) => /^[0-9a-f]{64}$/.test(r.value_hash))).toBe(true);
+
+    // the admin blocks them
+    await request(s).post(`/admin/customers/${banned}/block`).set(await auth('admin')).send({ blocked: true, note: 'Fraud' }).expect(201);
+
+    // same person, new phone number: same phone (device) and the same Gmail written differently
+    await request(s).post('/me/device').set(await as(comeback)).send({ deviceId: 'android-abc-123', platform: 'android' }).expect(201);
+    await request(s).post('/me/signup').set(await as(comeback)).send(signup('robbanks@gmail.com', '99 Other Rd', 'K2P 1L4', 'Bobby', 'B')).expect(201);
+    // someone unrelated is not flagged
+    await request(s).post('/me/signup').set(await as(stranger)).send(signup('someone@else.com', '5 Pine Ave', 'J8X 4C8', 'Sam', 'Lee')).expect(201);
+
+    await request(s).get('/admin/repeat-accounts').set(await as(comeback)).expect(403);
+    const list = await request(s).get('/admin/repeat-accounts').set(await auth('admin')).expect(200);
+    expect(list.body).toHaveLength(1);
+    expect(list.body[0]).toMatchObject({
+      kinds: ['device', 'email'], status: 'open',
+      account: { id: comeback, role: 'customer', is_blocked: false },
+      matched_account: { id: banned, block_note: 'Fraud' },
+    });
+    expect((await request(s).get('/admin/repeat-accounts/count').set(await auth('admin')).expect(200)).body).toEqual({ open: 1 });
+    // flagged only: the new account still works until an admin decides
+    await request(s).get('/me').set(await as(comeback)).expect(200);
+
+    // "not the same person" closes it; it only comes back if something new is shared
+    const id = list.body[0].id;
+    await request(s).post(`/admin/repeat-accounts/${id}`).set(await auth('admin')).send({ decision: 'not_same' }).expect(201);
+    await request(s).post('/me/device').set(await as(comeback)).send({ deviceId: 'android-abc-123', platform: 'android' }).expect(201);
+    expect((await sql`select status from account_matches where id = ${id}`)[0]!.status).toBe('not_same');
+    await request(s).post('/me/signup').set(await as(comeback)).send(signup('robbanks@gmail.com', '12 Elm St.', 'k1a0b1', 'Bobby', 'B')).expect(201);
+    const reopened = (await sql<{ status: string; kinds: string[] }[]>`select status, kinds from account_matches where id = ${id}`)[0]!;
+    expect(reopened).toEqual({ status: 'open', kinds: ['address', 'device', 'email'] });
+
+    // "same person" blocks the new account
+    await request(s).post(`/admin/repeat-accounts/${id}`).set(await auth('admin')).send({ decision: 'same_person', note: 'Same phone and address' }).expect(201);
+    await request(s).get('/me').set(await as(comeback)).expect(403);
+    expect((await request(s).get('/admin/repeat-accounts').set(await auth('admin')).expect(200)).body).toEqual([]);
+
+    // a technician who matches a suspended technician can't be approved until an admin decides
+    const oldTech = '00000000-0000-4000-8000-0000000000e4';
+    const newTech = '00000000-0000-4000-8000-0000000000e5';
+    await sql`insert into auth.users (id, phone, raw_user_meta_data) values
+      (${oldTech}, '+15550002004', '{"role":"technician"}'), (${newTech}, '+15550002005', '{"role":"technician"}')`;
+    const techProfile = { firstName: 'Tess', lastName: 'Tech', offersOnsite: true, offersRemote: false, serviceRadiusKm: 20, skills: [],
+                          tax: { registered: true, gstHstNumber: '987654321RT0001' } };
+    await request(s).put('/technicians/me/profile').set(await as(oldTech)).send(techProfile).expect(200);
+    await request(s).post(`/technicians/${oldTech}/suspend`).set(await auth('admin')).send({ note: 'No-shows' }).expect(201);
+    await request(s).put('/technicians/me/profile').set(await as(newTech)).send({ ...techProfile, firstName: 'T.' }).expect(200);
+    const techMatch = (await request(s).get('/admin/repeat-accounts').set(await auth('admin')).expect(200)).body;
+    expect(techMatch).toHaveLength(1);
+    expect(techMatch[0]).toMatchObject({ kinds: ['gst_hst'], account: { id: newTech, role: 'technician' }, matched_account: { id: oldTech, technician_status: 'suspended' } });
+    await sql`update profiles set avatar_url = 'https://x/selfie.jpg' where id = ${newTech}`;
+    await sql`update technicians set adult_confirmed_at = now() where id = ${newTech}`;
+    await sql`insert into technician_documents (technician_id, kind, storage_path) values
+      (${newTech}, 'government_id', ${newTech + '/id.jpg'}), (${newTech}, 'police_check', ${newTech + '/police.pdf'})`;
+    const blocked = await request(s).post(`/technicians/${newTech}/approve`).set(await auth('admin')).expect(409);
+    expect(blocked.body.message).toContain('Repeat accounts');
+    // reinstating the old technician clears the flag
+    await sql`insert into technician_documents (technician_id, kind, storage_path) values
+      (${oldTech}, 'government_id', ${oldTech + '/id.jpg'}), (${oldTech}, 'police_check', ${oldTech + '/police.pdf'})`;
+    await sql`update profiles set avatar_url = 'https://x/old.jpg' where id = ${oldTech}`;
+    await request(s).post(`/technicians/${oldTech}/approve`).set(await auth('admin')).expect(201);
+    expect((await sql`select banned_at from profiles where id = ${oldTech}`)[0]!.banned_at).toBeNull();
+    await request(s).post(`/technicians/${newTech}/approve`).set(await auth('admin')).expect(201);
+  });
 });

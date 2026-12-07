@@ -1,3 +1,4 @@
+import { RepeatAccountsService } from '../accounts/repeat-accounts.service.js';
 import { ConflictException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit, Optional } from '@nestjs/common';
 import type { Sql } from '@eze/db';
 import type { AuthUser } from '../auth/auth.guard.js';
@@ -51,6 +52,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(SQL) private readonly sql: Sql,
     @Optional() @Inject(PAYMENTS) private readonly gateway: PaymentGateway | null,
+    @Inject(RepeatAccountsService) private readonly repeat: RepeatAccountsService,
   ) {}
 
   get enabled() {
@@ -171,7 +173,21 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     const [p] = await this.sql<{ job_id: string }[]>`
       update public.payments set status = 'authorized', authorized_at = now(), last_error = null
       where stripe_payment_intent_id = ${intentId} and status = 'requires_payment' returning job_id`;
-    if (p) await this.setJobPaymentStatus(p.job_id, 'authorized');
+    if (p) {
+      await this.setJobPaymentStatus(p.job_id, 'authorized');
+      await this.rememberCard(p.job_id, intentId);
+    }
+  }
+
+  /** Same card as a blocked account? Flagged for an admin (repeat-account checks). Never blocks the payment. */
+  private async rememberCard(jobId: string, intentId: string) {
+    try {
+      const fp = await this.stripe.cardFingerprint(intentId);
+      const [j] = await this.sql<{ customer_id: string }[]>`select customer_id from public.jobs where id = ${jobId}::uuid`;
+      if (fp && j) await this.repeat.record(j.customer_id, [{ kind: 'card', value: fp }]);
+    } catch (e) {
+      this.log.error(`card fingerprint for job ${jobId} failed: ${String(e)}`);
+    }
   }
 
   /** Requests are only sent once the card hold is in place (card only, never cash). */

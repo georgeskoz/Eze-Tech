@@ -55,6 +55,9 @@ class FakeStripe implements PaymentGateway {
     const i = this.intents.get(id)!;
     return { id, status: i.status, amountCapturable: i.status === 'requires_capture' ? i.amount : 0, chargeId: null, clientSecret: `${id}_secret` };
   }
+  async cardFingerprint(id: string) {
+    return `fp_card_${id === 'pi_1' ? 'a' : 'b'}`;
+  }
   async capture(id: string, idempotencyKey: string) {
     this.log('capture', { id, idempotencyKey });
     const i = this.intents.get(id)!;
@@ -146,6 +149,8 @@ describe.skipIf(!url)('Payments', () => {
     const prep = await request(s).post(`/jobs/${jobId}/payment`).set(await auth('customer')).expect(201);
     stripe.confirm(prep.body.paymentIntentId);
     expect((await request(s).post(`/jobs/${jobId}/payment/check`).set(await auth('customer')).expect(201)).body).toEqual({ status: 'authorized' });
+    // the card's Stripe fingerprint is kept as a one-way hash for repeat-account checks
+    expect((await sql`select count(*)::int as n from account_signals where user_id = ${ids.customer} and kind = 'card'`)[0]!.n).toBeGreaterThan(0);
     await request(s).post(`/jobs/${jobId}/submit`).set(await auth('customer')).expect(201);
     return prep.body;
   };

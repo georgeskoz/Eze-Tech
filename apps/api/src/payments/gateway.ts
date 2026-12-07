@@ -14,6 +14,8 @@ export interface PaymentGateway {
     Promise<{ id: string; clientSecret: string; status: string }>;
   customerSessionSecret(customerId: string): Promise<string>;
   getIntent(id: string): Promise<{ id: string; status: string; amountCapturable: number; chargeId: string | null; clientSecret: string | null }>;
+  /** Stripe's fingerprint of the card behind a hold (same card = same fingerprint), for repeat-account checks. */
+  cardFingerprint(intentId: string): Promise<string | null>;
   capture(id: string, idempotencyKey: string): Promise<{ status: string; chargeId: string | null }>;
   cancelHold(id: string): Promise<void>;
   transfer(input: { amount: number; currency: string; destination: string; sourceCharge: string; jobId: string; idempotencyKey: string }): Promise<{ id: string }>;
@@ -76,6 +78,12 @@ export class StripeGateway implements PaymentGateway {
     const pi = await this.stripe.paymentIntents.retrieve(id);
     const charge = typeof pi.latest_charge === 'string' ? pi.latest_charge : (pi.latest_charge?.id ?? null);
     return { id: pi.id, status: pi.status, amountCapturable: pi.amount_capturable, chargeId: charge, clientSecret: pi.client_secret };
+  }
+
+  async cardFingerprint(intentId: string) {
+    const pi = await this.stripe.paymentIntents.retrieve(intentId, { expand: ['payment_method'] });
+    const pm = pi.payment_method;
+    return typeof pm === 'object' && pm ? (pm.card?.fingerprint ?? null) : null;
   }
 
   async capture(id: string, idempotencyKey: string) {

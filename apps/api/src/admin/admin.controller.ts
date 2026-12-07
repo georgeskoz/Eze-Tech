@@ -6,6 +6,7 @@ import { CurrentUser, Roles, type AuthUser } from '../auth/auth.guard.js';
 import { SQL } from '../common/tokens.js';
 import { parse } from '../common/zod.js';
 import { ACTIVE_JOB_STATUSES } from '../jobs/jobs.service.js';
+import { RepeatAccountsService } from '../accounts/repeat-accounts.service.js';
 
 const JobsQuery = z.object({
   /** active = searching, ringing or a technician on the job; attention = needs a look (stuck, cancelled by tech, reopened). */
@@ -22,7 +23,10 @@ const LIVE: string[] = ['searching', 'offered', ...ACTIVE_JOB_STATUSES];
 @Controller('admin')
 @Roles('admin')
 export class AdminController {
-  constructor(@Inject(SQL) private readonly sql: Sql) {}
+  constructor(
+    @Inject(SQL) private readonly sql: Sql,
+    @Inject(RepeatAccountsService) private readonly repeat: RepeatAccountsService,
+  ) {}
 
   @Get('jobs')
   async jobs(@Query() query: unknown) {
@@ -115,6 +119,8 @@ export class AdminController {
       return u;
     });
     if (r.count === 0) throw new NotFoundException('Customer not found');
+    if (blocked) await this.repeat.banned(id);
+    else await this.repeat.unbanned(id);
     return { id, is_blocked: blocked };
   }
 }

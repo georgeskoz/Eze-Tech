@@ -5,6 +5,7 @@ import { CurrentUser, Roles, type AuthUser } from '../auth/auth.guard.js';
 import { SQL } from '../common/tokens.js';
 import { LegalService } from '../legal/legal.controller.js';
 import { parse } from '../common/zod.js';
+import { RepeatAccountsService } from '../accounts/repeat-accounts.service.js';
 import { HANDBACK_REASONS, JobsService } from '../jobs/jobs.service.js';
 
 const Online = z.object({ online: z.boolean() });
@@ -79,6 +80,7 @@ export class TechniciansController {
     @Inject(SQL) private readonly sql: Sql,
     @Inject(LegalService) private readonly legal: LegalService,
     @Inject(JobsService) private readonly jobService: JobsService,
+    @Inject(RepeatAccountsService) private readonly repeat: RepeatAccountsService,
   ) {}
 
   @Get('me')
@@ -331,6 +333,7 @@ export class TechniciansController {
                  on conflict (technician_id, skill_id) do update set proficiency = excluded.proficiency`;
       }
     });
+    await this.repeat.refreshProfile(user.id);
     return this.profileOf(user.id);
   }
 
@@ -428,6 +431,9 @@ export class TechniciansController {
   async approve(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     const missing = this.missingDocs(await this.profileOf(id), await this.requiredDocs());
     if (missing.length) throw new ConflictException(`Can't approve yet: missing ${missing.join(', ')}`);
+    if (await this.repeat.hasOpenMatch(id)) {
+      throw new ConflictException("Can't approve yet: this may be the same person as a suspended account. Check Repeat accounts first.");
+    }
     const r = await this.sql.begin(async (tx) => {
       const u = await tx`update public.technicians set status = 'approved', approved_at = now(), reviewed_at = now(),
                            reviewed_by = ${user.id}::uuid, review_note = null
@@ -440,6 +446,7 @@ export class TechniciansController {
       return u;
     });
     if (r.count === 0) throw new NotFoundException();
+    await this.repeat.unbanned(id);
     return { approved: true };
   }
 
@@ -463,6 +470,7 @@ export class TechniciansController {
     if (r.count === 0) throw new NotFoundException();
     await this.sql`insert into public.audit_log (actor_id, action, entity, entity_id, details)
                    values (${user.id}::uuid, ${status === 'rejected' ? 'reject' : 'suspend'}, 'technician', ${id}, ${this.sql.json({ note })})`;
+    if (status === 'suspended') await this.repeat.banned(id);
     return this.profileOf(id);
   }
 
