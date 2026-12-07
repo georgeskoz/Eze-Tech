@@ -51,16 +51,16 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/mark.png",
-          "imageWidth": 160,
+          "image": "./assets/splash-mark.png",
+          "imageWidth": 180,
           "resizeMode": "contain",
-          "backgroundColor": "#FFFFFF"
+          "backgroundColor": "#14301B"
         }
       ],
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Eze Tech Pro uses your camera to take photos of your documents (ID, police check, diploma, resume).",
+          "cameraPermission": "Eze Tech Pro uses your camera to take your profile selfie and photos of your documents (ID, police check, diploma, resume).",
           "photosPermission": false,
           "microphonePermission": false
         }

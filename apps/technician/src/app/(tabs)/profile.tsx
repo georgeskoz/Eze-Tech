@@ -16,7 +16,7 @@ const STATUS: Record<string, { label: string; tone: 'green' | 'yellow' | 'danger
   suspended: { label: 'Suspended', tone: 'danger' },
 };
 
-const edit = (step: number) => router.push({ pathname: '/onboarding', params: { step: String(step), edit: '1' } });
+const edit = (step: string) => router.push({ pathname: '/onboarding', params: { step, edit: '1' } });
 
 /** Technician profile hub: status, then one row per part of the profile (each opens that step of the sign-up). */
 export default function Profile() {
@@ -53,7 +53,7 @@ export default function Profile() {
     <ScrollView style={{ flex: 1, backgroundColor: UI.background }} contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 60 }}>
 
       <Card style={{ alignItems: 'center', gap: 8 }}>
-        <Avatar name={profile.full_name} size={76} />
+        <Avatar name={profile.full_name} uri={profile.avatar_url} size={76} />
         <Text style={{ fontSize: 22, fontWeight: '800', color: UI.ink }}>{profile.full_name || t('Your name')}</Text>
         {profile.phone ? <Text style={{ color: UI.muted }}>{prettyPhone(profile.phone.startsWith('+') ? profile.phone : `+${profile.phone}`)}</Text> : null}
         <Badge label={notSent ? t('Not sent yet') : t(status.label)} tone={notSent ? 'muted' : status.tone} />
@@ -84,21 +84,36 @@ export default function Profile() {
       )}
 
       <Section title={t('My profile')}>
-        <ListRow icon="person-outline" title={t('About you')} subtitle={profile.bio ? profile.bio.slice(0, 60) : t('Name and experience')} onPress={() => edit(0)} />
+        <ListRow icon="person-outline" title={t('About you')} subtitle={profile.avatar_url ? (profile.bio ? profile.bio.slice(0, 60) : t('Photo, name and experience')) : t('Add your selfie')}
+          right={!profile.avatar_url ? <Icon name="alert-circle" size={20} color="#B45309" /> : undefined} onPress={() => edit('about')} />
+        <ListRow
+          icon="home-outline"
+          title={t('Address')}
+          subtitle={profile.home_city ? `${profile.home_city}, ${profile.home_region_code ?? ''}` : t('Not added yet')}
+          onPress={() => edit('address')}
+        />
         <ListRow
           icon="navigate-outline"
           title={t('How you work')}
           subtitle={[profile.offers_onsite ? t('On-site, up to {n} km', { n: profile.service_radius_km }) : null, profile.offers_remote ? t('Remote support') : null].filter(Boolean).join(' · ')}
-          onPress={() => edit(1)}
+          onPress={() => edit('work')}
         />
-        <ListRow icon="construct-outline" title={t('Skills')} subtitle={t('{n} skills chosen', { n: profile.skills.length })} onPress={() => edit(2)} />
+        <ListRow icon="construct-outline" title={t('Skills')} subtitle={t('{n} skills chosen', { n: profile.skills.length })} onPress={() => edit('skills')} />
         <ListRow
           icon="folder-open-outline"
           title={t('Documents')}
           subtitle={docsOk ? t('{n} files', { n: profile.documents.length }) : t('Required documents missing')}
           right={!docsOk ? <Icon name="alert-circle" size={20} color="#B45309" /> : undefined}
-          onPress={() => edit(3)}
+          onPress={() => edit('documents')}
         />
+        {profile.home_country_code !== 'US' && (
+          <ListRow
+            icon="receipt-outline"
+            title={t('Sales tax')}
+            subtitle={profile.tax_registered ? [profile.gst_hst_number, profile.qst_number].filter(Boolean).join(' · ') : t('Small supplier (not registered)')}
+            onPress={() => edit('taxes')}
+          />
+        )}
       </Section>
 
       <Section title={t('Getting paid')}>

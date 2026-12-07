@@ -147,7 +147,19 @@ export interface TriageSuggestion {
   service: { id: string; slug: string; name: string; priceCents: number | null; currency: string | null; deliveryModes: DeliveryMode[] } | null;
 }
 
-export type DocumentKind = 'government_id' | 'certification' | 'insurance' | 'police_check' | 'resume' | 'other';
+export type DocumentKind = 'government_id' | 'certification' | 'insurance' | 'police_check' | 'resume' | 'drivers_licence' | 'other';
+/** Which government ID a technician uploaded, by country. */
+export type IdType = 'passport' | 'citizenship_card' | 'pr_card' | 'work_permit' | 'green_card' | 'us_passport' | 'ead_card' | 'other';
+export const ID_TYPES: { value: IdType; label: string; country: 'CA' | 'US' | 'any'; twoSides: boolean }[] = [
+  { value: 'passport', label: 'Canadian passport', country: 'CA', twoSides: false },
+  { value: 'citizenship_card', label: 'Citizenship card or certificate', country: 'CA', twoSides: true },
+  { value: 'pr_card', label: 'Permanent resident (PR) card', country: 'CA', twoSides: true },
+  { value: 'work_permit', label: 'Work permit', country: 'CA', twoSides: false },
+  { value: 'us_passport', label: 'US passport', country: 'US', twoSides: false },
+  { value: 'green_card', label: 'Green card (permanent resident)', country: 'US', twoSides: true },
+  { value: 'ead_card', label: 'Employment authorization card (EAD)', country: 'US', twoSides: true },
+  { value: 'other', label: 'Another ID', country: 'any', twoSides: true },
+];
 export type TechnicianStatus = 'pending_review' | 'approved' | 'suspended' | 'rejected';
 
 export interface SkillCategory {
@@ -180,11 +192,30 @@ export interface TechnicianProfile {
   skills: { skill_id: string; slug: string; name: string; category: string; proficiency: number; verified: boolean }[];
   /** Required documents still missing before an admin can approve (plain-language list). */
   missing_documents: string[];
-  documents: { id: string; kind: DocumentKind; file_name: string | null; storage_path: string; status: 'submitted' | 'accepted' | 'rejected'; reviewer_note: string | null; created_at: string }[];
+  documents: { id: string; kind: DocumentKind; file_name: string | null; storage_path: string; status: 'submitted' | 'accepted' | 'rejected'; reviewer_note: string | null; created_at: string; id_type?: IdType | null; side?: 'front' | 'back' | null }[];
+  avatar_url?: string | null;
+  first_name?: string | null;
+  last_name?: string | null;
+  adult_confirmed_at?: string | null;
+  home_country_code?: 'CA' | 'US' | null;
+  home_region_code?: string | null;
+  home_city?: string | null;
+  home_street?: string | null;
+  home_postal_code?: string | null;
+  tax_registered?: boolean;
+  gst_hst_number?: string | null;
+  qst_number?: string | null;
+  business_name?: string | null;
 }
 
 export interface TechnicianProfileInput {
-  fullName: string;
+  fullName?: string;
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  adultConfirmed?: boolean;
+  homeAddress?: { countryCode: 'CA' | 'US'; regionCode: string; city: string; street: string; postalCode: string };
+  tax?: { registered: boolean; gstHstNumber?: string; qstNumber?: string; businessName?: string };
   bio?: string;
   offersOnsite: boolean;
   offersRemote: boolean;
@@ -251,6 +282,7 @@ export const DOCUMENT_KINDS: { kind: DocumentKind; label: string }[] = [
   { kind: 'insurance', label: 'Liability insurance' },
   { kind: 'police_check', label: 'Police background check (required)' },
   { kind: 'resume', label: 'Resume (CV)' },
+  { kind: 'drivers_licence', label: "Driver's licence" },
   { kind: 'other', label: 'Other' },
 ];
 
@@ -268,6 +300,7 @@ export interface TechnicianHistoryItem {
 export interface Candidate {
   technicianId: string;
   name: string | null;
+  avatarUrl?: string | null;
   etaMinutes: number;
   /** null for remote support */
   distanceKm: number | null;
@@ -302,6 +335,7 @@ export interface MyJob {
 export interface TechnicianPublicProfile {
   technicianId: string;
   name: string | null;
+  avatar_url?: string | null;
   bio: string | null;
   rating_avg: number | null;
   rating_count: number;
@@ -621,7 +655,8 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       rateCustomer: (id: string, rating: number, comment?: string) => call<{ rated: boolean }>('POST', `/technicians/me/jobs/${id}/rate-customer`, { rating, comment }),
       profile: () => call<TechnicianProfile>('GET', '/technicians/me/profile'),
       saveProfile: (input: TechnicianProfileInput) => call<TechnicianProfile>('PUT', '/technicians/me/profile', input),
-      addDocument: (input: { kind: DocumentKind; storagePath: string; fileName?: string }) => call<{ id: string }>('POST', '/technicians/me/documents', input),
+      setAvatar: (storagePath: string) => call<TechnicianProfile>('POST', '/technicians/me/avatar', { storagePath }),
+      addDocument: (input: { kind: DocumentKind; storagePath: string; fileName?: string; idType?: IdType; side?: 'front' | 'back' }) => call<{ id: string }>('POST', '/technicians/me/documents', input),
       removeDocument: (id: string) => call<{ removed: boolean; storagePath: string }>('DELETE', `/technicians/me/documents/${id}`),
       submitForReview: () => call<TechnicianProfile>('POST', '/technicians/me/submit'),
       payouts: () => call<PayoutStatus>('GET', '/payouts'),

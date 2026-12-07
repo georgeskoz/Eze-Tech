@@ -61,7 +61,7 @@ function CandidateCard({ c, currency, busy, onHire, onProfile }: { c: Candidate;
   return (
     <Card>
       <Pressable accessibilityRole="button" onPress={onProfile} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-        <Avatar name={c.name} size={54} />
+        <Avatar name={c.name} uri={c.avatarUrl} size={54} />
         <View style={{ flex: 1, gap: 4 }}>
           <Text style={{ fontSize: 17, fontWeight: '800', color: UI.ink }}>{c.name ?? t('Technician')}</Text>
           <Stars avg={c.ratingAvg} count={c.ratingCount} />

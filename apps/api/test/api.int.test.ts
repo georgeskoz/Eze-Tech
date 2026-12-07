@@ -117,6 +117,9 @@ describe.skipIf(!url)('API', () => {
     await request(app.getHttpServer()).post(`/technicians/${ids.tech}/approve`).set(await auth('admin')).expect(409);
     await sql`insert into technician_documents (technician_id, kind, storage_path) values
       (${ids.tech}, 'government_id', ${ids.tech + '/id.jpg'}), (${ids.tech}, 'police_check', ${ids.tech + '/police.pdf'})`;
+    // ...and the selfie (profile photo)
+    expect((await request(app.getHttpServer()).post(`/technicians/${ids.tech}/approve`).set(await auth('admin')).expect(409)).body.message).toContain('selfie');
+    await sql`update profiles set avatar_url = 'https://example.test/storage/v1/object/public/avatars/tech/selfie.jpg' where id = ${ids.tech}`;
     await request(app.getHttpServer()).post(`/technicians/${ids.tech}/approve`).set(await auth('admin')).expect(201);
   });
 
@@ -364,14 +367,47 @@ describe.skipIf(!url)('API', () => {
     const empty = await request(s).post('/technicians/me/submit').set(await auth('pending')).expect(400);
     expect(empty.body.message).toContain('at least one skill');
     expect(empty.body.message).not.toContain('police'); // documents can come later
+    expect(empty.body.message).toContain('18 or older');
 
     await request(s).put('/technicians/me/profile').set(await auth('pending'))
       .send({ fullName: 'Pat Pending', offersOnsite: false, offersRemote: false, serviceRadiusKm: 20, skills: [] }).expect(400);
+    const base = { offersOnsite: true, offersRemote: true, serviceRadiusKm: 30, skills: [{ skillId: skill('windows'), proficiency: 3 }] };
+    // Address and sales-tax numbers are checked: postal code format, GST/HST and QST formats, QST only in Quebec.
+    const bad = async (extra: object, msg: string) =>
+      expect(JSON.stringify((await request(s).put('/technicians/me/profile').set(await auth('pending')).send({ firstName: 'Pat', lastName: 'Pending', ...base, ...extra }).expect(400)).body)).toContain(msg);
+    await bad({ homeAddress: { countryCode: 'CA', regionCode: 'QC', city: 'Gatineau', street: '1 Rue Main', postalCode: '12345' } }, 'postal or ZIP');
+    await bad({ tax: { registered: true } }, 'GST/HST number');
+    await bad({ tax: { registered: true, gstHstNumber: '12345' } }, 'GST/HST number');
+    await bad({ homeAddress: { countryCode: 'CA', regionCode: 'ON', city: 'Ottawa', street: '1 Main St', postalCode: 'K1A 0B1' },
+                tax: { registered: true, gstHstNumber: '123456789RT0001', qstNumber: '1234567890TQ0001' } }, 'only for Quebec');
+    await bad({ email: 'not-an-email' }, 'email');
+    await bad({ firstName: undefined }, 'first and last name');
+    await request(s).put('/technicians/me/profile').set(await auth('pending')).send({ ...base }).expect(400); // needs a name
+
     const saved = await request(s).put('/technicians/me/profile').set(await auth('pending')).send({
-      fullName: 'Pat Pending', bio: '10 years fixing PCs', offersOnsite: true, offersRemote: true, serviceRadiusKm: 30,
+      firstName: 'Pat', lastName: 'Pending', email: 'pat@example.test', adultConfirmed: true,
+      bio: '10 years fixing PCs', offersOnsite: true, offersRemote: true, serviceRadiusKm: 30,
       skills: [{ skillId: skill('windows'), proficiency: 3 }, { skillId: skill('printers'), proficiency: 2 }],
+      homeAddress: { countryCode: 'CA', regionCode: 'qc', city: 'Gatineau', street: '25 Rue Laurier', postalCode: 'j8x 4c8' },
+      tax: { registered: true, gstHstNumber: '123456789 RT0001', qstNumber: '1234567890-TQ0001', businessName: 'Pat Repairs' },
     }).expect(200);
-    expect(saved.body).toMatchObject({ full_name: 'Pat Pending', offers_remote: true, service_radius_km: 30, status: 'pending_review' });
+    expect(saved.body).toMatchObject({
+      full_name: 'Pat Pending', first_name: 'Pat', last_name: 'Pending', email: 'pat@example.test', offers_remote: true, service_radius_km: 30,
+      status: 'pending_review', home_region_code: 'QC', home_postal_code: 'J8X 4C8', tax_registered: true,
+      gst_hst_number: '123456789RT0001', qst_number: '1234567890TQ0001', business_name: 'Pat Repairs',
+    });
+    expect(saved.body.adult_confirmed_at).toBeTruthy();
+    // Moving out of Quebec drops the QST number; not registered clears both numbers.
+    const moved = await request(s).put('/technicians/me/profile').set(await auth('pending')).send({
+      fullName: 'Pat Pending', ...base, skills: [{ skillId: skill('windows'), proficiency: 3 }, { skillId: skill('printers'), proficiency: 2 }],
+      homeAddress: { countryCode: 'CA', regionCode: 'ON', city: 'Ottawa', street: '1 Main St', postalCode: 'K1A 0B1' },
+    }).expect(200);
+    expect(moved.body).toMatchObject({ qst_number: null, gst_hst_number: '123456789RT0001', home_region_code: 'ON' });
+    const unreg = await request(s).put('/technicians/me/profile').set(await auth('pending')).send({
+      fullName: 'Pat Pending', ...base, skills: [{ skillId: skill('windows'), proficiency: 3 }, { skillId: skill('printers'), proficiency: 2 }],
+      tax: { registered: false },
+    }).expect(200);
+    expect(unreg.body).toMatchObject({ tax_registered: false, gst_hst_number: null, qst_number: null });
     expect(saved.body.skills.map((x: { slug: string; verified: boolean }) => [x.slug, x.verified])).toEqual([['windows', false], ['printers', false]]);
     // dropping a skill removes it
     const again = await request(s).put('/technicians/me/profile').set(await auth('pending')).send({
@@ -390,6 +426,17 @@ describe.skipIf(!url)('API', () => {
       .send({ kind: 'government_id', storagePath: `${ids.pending}/id-front.jpg`, fileName: 'id-front.jpg' }).expect(201);
     await request(s).post('/technicians/me/documents').set(await auth('pending'))
       .send({ kind: 'government_id', storagePath: `${ids.pending}/id-front.jpg` }).expect(409);
+    // The selfie goes in the public avatars folder, own folder only; customers will see it.
+    await request(s).post('/technicians/me/avatar').set(await auth('pending')).send({ storagePath: `${ids.tech}/selfie.jpg` }).expect(400);
+    const withPhoto = await request(s).post('/technicians/me/avatar').set(await auth('pending')).send({ storagePath: `${ids.pending}/selfie-1.jpg` }).expect(201);
+    expect(withPhoto.body.avatar_url).toMatch(new RegExp(`/storage/v1/object/public/avatars/${ids.pending}/selfie-1\\.jpg$`));
+    // which ID it is, and which side
+    const idBack = await request(s).post('/technicians/me/documents').set(await auth('pending'))
+      .send({ kind: 'government_id', storagePath: `${ids.pending}/id-back.jpg`, idType: 'pr_card', side: 'back' }).expect(201);
+    expect(idBack.body).toMatchObject({ id_type: 'pr_card', side: 'back' });
+    await request(s).post('/technicians/me/documents').set(await auth('pending'))
+      .send({ kind: 'government_id', storagePath: `${ids.pending}/id-x.jpg`, idType: 'library_card' }).expect(400);
+    await request(s).delete(`/technicians/me/documents/${idBack.body.id}`).set(await auth('pending')).expect(200);
     // They can send the profile before every document is in (Georges' rule), but can't be approved without a police check.
     const submitted = await request(s).post('/technicians/me/submit').set(await auth('pending')).expect(201);
     expect(submitted.body.submitted_at).toBeTruthy();

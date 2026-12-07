@@ -3,10 +3,13 @@ import { t } from '@eze/client';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Switch, Text, View } from 'react-native';
+import { useLang } from '@/lib/i18n';
+import { COUNTRIES, type Country } from '@/lib/regions';
+import { takeSelfie } from '@/lib/uploadDocument';
 import { DocumentList } from '@/lib/DocumentList';
 import { categoryIcon } from '@/lib/skillIcons';
 import { api, supabase } from '@/lib/supabase';
-import { Body, Button, Card, Chip, Field, Hero, Icon, Page, Steps, Subtitle, UI } from '@/lib/ui';
+import { Avatar, Body, Button, Card, Chip, Field, Hero, Icon, Page, Steps, Subtitle, UI } from '@/lib/ui';
 
 /** How the technician travels to on-site jobs (old sign-up "mode of transport"). */
 const TRANSPORT: { value: TransportMode; label: string; icon: 'car-outline' | 'bicycle-outline' | 'bus-outline' | 'walk-outline' | 'speedometer-outline' }[] = [
@@ -16,7 +19,10 @@ const TRANSPORT: { value: TransportMode; label: string; icon: 'car-outline' | 'b
   { value: 'transit', label: 'Public transit', icon: 'bus-outline' },
   { value: 'walk', label: 'On foot', icon: 'walk-outline' },
 ];
-const STEPS = ['about', 'work', 'skills', 'documents', 'payouts', 'review'] as const;
+export const STEPS = ['about', 'address', 'work', 'skills', 'documents', 'taxes', 'payouts', 'review'] as const;
+const GST_HST = /^\d{9}RT\d{4}$/;
+const QST = /^\d{10}TQ\d{4}$/;
+const cleanTax = (v: string) => v.toUpperCase().replace(/[\s-]/g, '');
 const LEVELS = [
   { value: 1, label: 'Basic' },
   { value: 2, label: 'Good' },
@@ -31,10 +37,25 @@ const RADII = [10, 25, 50, 100];
 export default function Onboarding() {
   const params = useLocalSearchParams<{ step?: string; edit?: string }>();
   const editing = params.edit === '1';
-  const [step, setStep] = useState(Math.min(Math.max(Number(params.step ?? 0) || 0, 0), STEPS.length - 1));
+  const named = STEPS.indexOf(params.step as (typeof STEPS)[number]);
+  const [step, setStep] = useState(named >= 0 ? named : Math.min(Math.max(Number(params.step ?? 0) || 0, 0), STEPS.length - 1));
+  const lang = useLang();
   const [profile, setProfile] = useState<TechnicianProfile | null>(null);
   const [categories, setCategories] = useState<SkillCategory[]>([]);
-  const [fullName, setFullName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [email, setEmail] = useState('');
+  const [adult, setAdult] = useState(false);
+  const [country, setCountry] = useState<Country | null>(null);
+  const [region, setRegion] = useState<string | null>(null);
+  const [city, setCity] = useState('');
+  const [street, setStreet] = useState('');
+  const [postal, setPostal] = useState('');
+  const [taxRegistered, setTaxRegistered] = useState(false);
+  const [gst, setGst] = useState('');
+  const [qst, setQst] = useState('');
+  const [businessName, setBusinessName] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [bio, setBio] = useState('');
   const [onsite, setOnsite] = useState(true);
   const [remote, setRemote] = useState(false);
@@ -52,7 +73,20 @@ export default function Onboarding() {
       .then(([p, c]) => {
         setProfile(p);
         setCategories(c);
-        setFullName(p.full_name ?? '');
+        const [f0, ...rest] = (p.full_name ?? '').trim().split(/\s+/);
+        setFirstName(p.first_name ?? f0 ?? '');
+        setLastName(p.last_name ?? rest.join(' '));
+        setEmail(p.email ?? '');
+        setAdult(!!p.adult_confirmed_at);
+        setCountry(COUNTRIES.find((x) => x.code === p.home_country_code) ?? null);
+        setRegion(p.home_region_code ?? null);
+        setCity(p.home_city ?? '');
+        setStreet(p.home_street ?? '');
+        setPostal(p.home_postal_code ?? '');
+        setTaxRegistered(!!p.tax_registered);
+        setGst(p.gst_hst_number ?? '');
+        setQst(p.qst_number ?? '');
+        setBusinessName(p.business_name ?? '');
         setBio(p.bio ?? '');
         setOnsite(p.offers_onsite);
         setRemote(p.offers_remote);
@@ -64,9 +98,19 @@ export default function Onboarding() {
       .catch((e) => Alert.alert(t('Could not load your profile'), e.message));
   }, []);
 
-  const save = () =>
+  const emailOk = email.trim() === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const postalOk = !!country && country.postal.re.test(postal.trim());
+  const addressOk = !!country && !!region && city.trim().length >= 2 && street.trim().length >= 3 && postalOk;
+  const isQuebec = country?.code === 'CA' && region === 'QC';
+  const gstOk = !taxRegistered || GST_HST.test(cleanTax(gst));
+  const qstOk = !taxRegistered || !isQuebec || qst.trim() === '' || QST.test(cleanTax(qst));
+
+  const save = (k: (typeof STEPS)[number]) =>
     api.technician.saveProfile({
-      fullName: fullName.trim(),
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      email: email.trim() || undefined,
+      adultConfirmed: adult,
       bio: bio.trim() || undefined,
       offersOnsite: onsite,
       offersRemote: remote,
@@ -74,19 +118,31 @@ export default function Onboarding() {
       transportMode: transport,
       vehicleText: transport === 'car' || transport === 'motorcycle' ? vehicle.trim() : '',
       skills: Object.entries(levels).filter(([, l]) => l > 0).map(([skillId, proficiency]) => ({ skillId, proficiency })),
+      homeAddress: addressOk && country && region
+        ? { countryCode: country.code, regionCode: region, city: city.trim(), street: street.trim(), postalCode: postal.trim() }
+        : undefined,
+      tax: k === 'taxes' && country?.code === 'CA'
+        ? { registered: taxRegistered, gstHstNumber: taxRegistered ? cleanTax(gst) : undefined, qstNumber: taxRegistered && isQuebec && qst.trim() ? cleanTax(qst) : undefined, businessName: businessName.trim() || undefined }
+        : undefined,
     });
 
   const key = STEPS[step]!;
   const skillCount = Object.values(levels).filter((l) => l > 0).length;
-  const canContinue = key === 'about' ? fullName.trim().length >= 2 : key === 'work' ? onsite || remote : key === 'skills' ? skillCount > 0 : true;
+  const canContinue =
+    key === 'about' ? firstName.trim().length >= 1 && lastName.trim().length >= 1 && adult && emailOk
+    : key === 'address' ? addressOk
+    : key === 'work' ? onsite || remote
+    : key === 'skills' ? skillCount > 0
+    : key === 'taxes' ? gstOk && qstOk
+    : true;
 
   async function next() {
     setBusy(true);
     try {
-      if (key === 'about' || key === 'work' || key === 'skills') await save();
+      if (key !== 'documents' && key !== 'payouts' && key !== 'review') await save(key);
       if (editing) return router.back();
       if (key === 'review') {
-        await save();
+        await save(key);
         await api.technician.submitForReview();
         setDone(true);
         return;
@@ -112,7 +168,7 @@ export default function Onboarding() {
     return (
       <Page footer={<Button label={t('Go to my home screen')} onPress={() => router.replace('/')} />}>
         <View style={{ flex: 1, justifyContent: 'center', gap: 16 }}>
-          <Hero icon="checkmark-done" tone="green" title={t('Thanks, {name}!', { name: fullName.trim().split(' ')[0] ?? '' })} subtitle={t('Your profile was sent. Our team checks it and we will let you know once you are approved.')} />
+          <Hero icon="checkmark-done" tone="green" title={t('Thanks, {name}!', { name: firstName.trim() })} subtitle={t('Your profile was sent. Our team checks it and we will let you know once you are approved.')} />
           {profile.missing_documents.length > 0 && (
             <Card tone="yellow">
               <Body>{t('To be approved we still need {docs}. You can add them any time from My profile.', { docs: profile.missing_documents.map((m) => t(m)).join(t(' and ')) })}</Body>
@@ -144,8 +200,62 @@ export default function Onboarding() {
 
       {key === 'about' && (
         <>
-          <Hero icon="person-circle-outline" title={t('Tell us about you')} subtitle={t('Customers see your first name, your rating and this short intro.')} />
-          <Field label={t('Full legal name')} value={fullName} onChangeText={setFullName} autoComplete="name" textContentType="name" placeholder={t('As on your ID')} autoCapitalize="words" />
+          <Hero icon="person-circle-outline" title={t('Tell us about you')} subtitle={t('Customers see your photo, your first name, your rating and this short intro.')} />
+          <View style={{ alignItems: 'center', gap: 10 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Take a selfie')}
+              disabled={photoBusy}
+              onPress={async () => {
+                setPhotoBusy(true);
+                try {
+                  if (await takeSelfie()) await reload();
+                } catch (e) {
+                  Alert.alert(t('Something went wrong'), (e as Error).message);
+                } finally {
+                  setPhotoBusy(false);
+                }
+              }}
+            >
+              <Avatar name={`${firstName} ${lastName}`} uri={profile.avatar_url} size={110} />
+              <View style={{ position: 'absolute', right: 0, bottom: 0, width: 38, height: 38, borderRadius: 19, backgroundColor: UI.green, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: UI.background }}>
+                {photoBusy ? <ActivityIndicator color="#fff" /> : <Icon name="camera" size={18} color="#fff" />}
+              </View>
+            </Pressable>
+            <Text style={{ fontWeight: '700', color: profile.avatar_url ? UI.greenDark : UI.ink }}>
+              {profile.avatar_url ? t('Looking good! Tap to retake.') : t('Take a selfie for your profile photo')}
+            </Text>
+            <Body muted center>{t('Face the camera in good light, no sunglasses or hat. We compare it with your ID.')}</Body>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Field label={t('First name')} value={firstName} onChangeText={setFirstName} autoComplete="given-name" textContentType="givenName" autoCapitalize="words" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Field label={t('Last name')} value={lastName} onChangeText={setLastName} autoComplete="family-name" textContentType="familyName" autoCapitalize="words" />
+            </View>
+          </View>
+          <Body muted>{t('As on your ID.')}</Body>
+          <Field
+            label={t('Email')}
+            value={email}
+            onChangeText={setEmail}
+            keyboardType="email-address"
+            autoComplete="email"
+            textContentType="emailAddress"
+            autoCapitalize="none"
+            placeholder="name@example.com"
+            hint={!emailOk ? t('Please check the email address') : t('For receipts and important account messages.')}
+          />
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: adult }}
+            onPress={() => setAdult(!adult)}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1.5, borderColor: adult ? UI.green : UI.line, padding: 14 }}
+          >
+            <Icon name={adult ? 'checkbox' : 'square-outline'} size={26} color={adult ? UI.greenDark : UI.muted} />
+            <Text style={{ flex: 1, fontSize: 16, color: UI.ink }}>{t('I am 18 years old or older')}</Text>
+          </Pressable>
           <Field
             label={t('Your experience (optional)')}
             value={bio}
@@ -155,6 +265,43 @@ export default function Onboarding() {
             placeholder={t('Example: 8 years fixing laptops and home networks. Microsoft certified.')}
             hint={t('{n} of 1000 characters', { n: bio.length })}
           />
+        </>
+      )}
+
+      {key === 'address' && (
+        <>
+          <Hero icon="home-outline" title={t('Where do you live?')} subtitle={t('Kept private. We use it to check your documents and taxes, never shown to customers.')} />
+          <Text style={{ fontWeight: '700', color: UI.ink }}>{t('Country')}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {COUNTRIES.map((c) => (
+              <Chip key={c.code} label={lang === 'fr' ? c.fr : c.en} selected={country?.code === c.code} onPress={() => { if (country?.code !== c.code) { setCountry(c); setRegion(null); } }} />
+            ))}
+          </View>
+          {country && (
+            <>
+              <Text style={{ fontWeight: '700', color: UI.ink }}>{country.code === 'CA' ? t('Province or territory') : t('State')}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {country.regions.map((x) => <Chip key={x.code} label={lang === 'fr' ? x.fr : x.en} selected={region === x.code} onPress={() => setRegion(x.code)} />)}
+              </View>
+            </>
+          )}
+          {country && region && (
+            <>
+              <Field label={t('City')} value={city} onChangeText={setCity} autoComplete="postal-address-locality" textContentType="addressCity" autoCapitalize="words" />
+              <Field label={t('Street address')} value={street} onChangeText={setStreet} autoComplete="street-address" textContentType="streetAddressLine1" placeholder={t('Number, street, apartment')} />
+              <Field
+                label={lang === 'fr' ? country.postal.fr : country.postal.en}
+                value={postal}
+                onChangeText={setPostal}
+                autoCapitalize="characters"
+                autoComplete="postal-code"
+                textContentType="postalCode"
+                keyboardType={country.code === 'US' ? 'number-pad' : 'default'}
+                placeholder={country.postal.example}
+                hint={postal.length > 2 && !postalOk ? t('Example: {example}', { example: country.postal.example }) : undefined}
+              />
+            </>
+          )}
         </>
       )}
 
@@ -241,6 +388,63 @@ export default function Onboarding() {
         </>
       )}
 
+      {key === 'taxes' && (
+        <>
+          <Hero icon="receipt-outline" title={t('Sales tax')} subtitle={t('So your earnings and invoices are handled correctly.')} />
+          {country?.code === 'US' ? (
+            <Card>
+              <Body>{t('No tax number is needed here. When you set up payouts, Stripe asks for your US tax details (W-9) and sends you a 1099 form each year.')}</Body>
+            </Card>
+          ) : (
+            <>
+              <Card>
+                <Body>
+                  {isQuebec
+                    ? t('In Quebec, once you earn more than $30,000 in 4 quarters you must register for GST and QST. Under that, you are a small supplier and registering is optional.')
+                    : t('Once you earn more than $30,000 in 4 quarters you must register for GST/HST. Under that, you are a small supplier and registering is optional.')}
+                </Body>
+              </Card>
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityState={{ checked: taxRegistered }}
+                onPress={() => setTaxRegistered(!taxRegistered)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1.5, borderColor: taxRegistered ? UI.green : UI.line, padding: 14 }}
+              >
+                <Text style={{ flex: 1, fontSize: 16, fontWeight: '700', color: UI.ink }}>
+                  {isQuebec ? t('I am registered for GST and QST') : t('I am registered for GST/HST')}
+                </Text>
+                <Switch value={taxRegistered} onValueChange={setTaxRegistered} trackColor={{ true: UI.green }} />
+              </Pressable>
+              {taxRegistered && (
+                <>
+                  <Field
+                    label={t('GST/HST number')}
+                    value={gst}
+                    onChangeText={setGst}
+                    autoCapitalize="characters"
+                    placeholder="123456789 RT0001"
+                    hint={gst.length > 3 && !GST_HST.test(cleanTax(gst)) ? t('9 digits, then RT and 4 digits, for example 123456789 RT0001') : undefined}
+                  />
+                  {isQuebec && (
+                    <Field
+                      label={t('QST number')}
+                      value={qst}
+                      onChangeText={setQst}
+                      autoCapitalize="characters"
+                      placeholder="1234567890 TQ0001"
+                      hint={qst.length > 3 && !QST.test(cleanTax(qst)) ? t('10 digits, then TQ and 4 digits, for example 1234567890 TQ0001') : undefined}
+                    />
+                  )}
+                  <Field label={t('Business name (optional)')} value={businessName} onChangeText={setBusinessName} maxLength={160} placeholder={t('If you work under a business name')} />
+                </>
+              )}
+              {!country && <Body muted>{t('Add your address first so we know which taxes apply.')}</Body>}
+            </>
+          )}
+          <Body muted center>{t('Not sure? Skip for now and add it later from My profile.')}</Body>
+        </>
+      )}
+
       {key === 'payouts' && (
         <>
           <Hero icon="wallet-outline" tone="green" title={t('Getting paid')} subtitle={t('You keep 70% of the price of every job (before tax). Stripe sends it to your bank account.')} />
@@ -257,21 +461,42 @@ export default function Onboarding() {
       {key === 'review' && (
         <>
           <Hero icon="clipboard-outline" title={t('Check and send')} subtitle={t('Our team reviews every technician before they can take jobs.')} />
-          <Summary icon="person-outline" title={t('About you')} text={fullName || '—'} onEdit={() => setStep(0)} />
+          <Summary
+            icon="person-outline"
+            title={t('About you')}
+            text={[`${firstName} ${lastName}`.trim() || '—', profile.avatar_url ? null : t('No selfie yet')].filter(Boolean).join(' · ')}
+            warn={!profile.avatar_url}
+            onEdit={() => setStep(STEPS.indexOf('about'))}
+          />
+          <Summary
+            icon="home-outline"
+            title={t('Address')}
+            text={addressOk ? `${city.trim()}, ${region}` : t('Not added yet')}
+            warn={!addressOk}
+            onEdit={() => setStep(STEPS.indexOf('address'))}
+          />
           <Summary
             icon="navigate-outline"
             title={t('How you work')}
             text={[onsite ? t('On-site, up to {n} km', { n: radius }) : null, remote ? t('Remote support') : null].filter(Boolean).join(' · ')}
-            onEdit={() => setStep(1)}
+            onEdit={() => setStep(STEPS.indexOf('work'))}
           />
-          <Summary icon="construct-outline" title={t('Skills')} text={t('{n} skills chosen', { n: skillCount })} onEdit={() => setStep(2)} />
+          <Summary icon="construct-outline" title={t('Skills')} text={t('{n} skills chosen', { n: skillCount })} onEdit={() => setStep(STEPS.indexOf('skills'))} />
           <Summary
             icon="folder-open-outline"
             title={t('Documents')}
             text={profile.missing_documents.length ? t('Still needed: {docs}', { docs: profile.missing_documents.map((m) => t(m)).join(t(' and ')) }) : t('All required documents added')}
             warn={profile.missing_documents.length > 0}
-            onEdit={() => setStep(3)}
+            onEdit={() => setStep(STEPS.indexOf('documents'))}
           />
+          {country?.code === 'CA' && (
+            <Summary
+              icon="receipt-outline"
+              title={t('Sales tax')}
+              text={taxRegistered ? [cleanTax(gst), isQuebec && qst ? cleanTax(qst) : null].filter(Boolean).join(' · ') : t('Small supplier (not registered)')}
+              onEdit={() => setStep(STEPS.indexOf('taxes'))}
+            />
+          )}
         </>
       )}
     </Page>
@@ -303,7 +528,7 @@ function Row({ icon, text }: { icon: 'shield-checkmark-outline' | 'flash-outline
   );
 }
 
-function Summary({ icon, title, text, onEdit, warn }: { icon: 'person-outline' | 'navigate-outline' | 'construct-outline' | 'folder-open-outline'; title: string; text: string; onEdit: () => void; warn?: boolean }) {
+function Summary({ icon, title, text, onEdit, warn }: { icon: 'person-outline' | 'navigate-outline' | 'construct-outline' | 'folder-open-outline' | 'home-outline' | 'receipt-outline'; title: string; text: string; onEdit: () => void; warn?: boolean }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1, borderColor: UI.line, padding: 14 }}>
       <Icon name={warn ? 'alert-circle-outline' : icon} size={22} color={warn ? '#B45309' : UI.greenDark} />

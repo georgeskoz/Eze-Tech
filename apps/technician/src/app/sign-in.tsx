@@ -1,10 +1,13 @@
 import { t } from '@eze/client';
 import { router, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { prettyPhone, toE164 } from '@/lib/phone';
 import { supabase } from '@/lib/supabase';
-import { Body, Button, Field, Hero, Icon, Page, UI } from '@/lib/ui';
+import { BrandPanel, MarkBadge } from '@/lib/brand';
+import { Body, Button, Field, Icon, Page, UI } from '@/lib/ui';
 
 /** Sign up or sign in with a mobile number and a one-time text code (Supabase Auth + Twilio Verify). */
 export default function SignIn() {
@@ -15,6 +18,7 @@ export default function SignIn() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(0);
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -43,21 +47,39 @@ export default function SignIn() {
     // On success the app moves on by itself.
   }
 
-  const back = (
-    <Pressable accessibilityRole="button" accessibilityLabel={t('Back')} onPress={() => (sentTo ? setSentTo(null) : router.back())} style={{ alignSelf: 'flex-start', padding: 6 }}>
-      <Icon name="arrow-back" size={26} />
-    </Pressable>
+  const header = (title: string, subtitle: string) => (
+    <View style={{ marginHorizontal: -22, marginTop: -22 }}>
+      <StatusBar style="light" />
+      <BrandPanel minHeight={0}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Back')} onPress={() => (sentTo ? setSentTo(null) : router.canGoBack() ? router.back() : router.replace('/welcome'))}
+          style={{ alignSelf: 'flex-start', padding: 6, marginTop: insets.top + 6 }}>
+          <Icon name="arrow-back" size={26} color="#fff" />
+        </Pressable>
+        <View style={{ alignItems: 'center', gap: 12, paddingTop: 4 }}>
+          <MarkBadge size={84} />
+          <Text style={{ fontSize: 26, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{title}</Text>
+          <Text style={{ fontSize: 16, color: 'rgba(255,255,255,0.8)', textAlign: 'center', lineHeight: 22 }}>{subtitle}</Text>
+        </View>
+      </BrandPanel>
+    </View>
   );
 
   if (!sentTo) {
     return (
-      <Page footer={<Button label={t('Send me a code')} icon="chatbubble-ellipses-outline" onPress={sendCode} busy={busy} disabled={phone.replace(/\D/g, '').length < 10} />}>
-        {back}
-        <Hero
-          icon="phone-portrait-outline"
-          title={signup ? t('Create your technician account') : t('Welcome back')}
-          subtitle={t("Enter your mobile number. We'll text you a 6-digit code. No password needed.")}
-        />
+      <Page header footer={<Button label={t('Send me a code')} icon="chatbubble-ellipses-outline" onPress={sendCode} busy={busy} disabled={phone.replace(/\D/g, '').length < 10} />}>
+        {header(signup ? t('Create your technician account') : t('Welcome back'), t("Enter your mobile number. We'll text you a 6-digit code. No password needed."))}
+        {signup && (
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 }}>
+            {[t('Phone'), t('Profile'), t('Documents'), t('Review')].map((label, i) => (
+              <View key={label} style={{ alignItems: 'center', gap: 4, flex: 1 }}>
+                <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: i === 0 ? UI.green : UI.line, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ color: i === 0 ? '#fff' : UI.muted, fontWeight: '800' }}>{i + 1}</Text>
+                </View>
+                <Text style={{ fontSize: 12, color: i === 0 ? UI.ink : UI.muted, fontWeight: '600' }}>{label}</Text>
+              </View>
+            ))}
+          </View>
+        )}
         <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
           <View style={{ backgroundColor: UI.surface, borderWidth: 1, borderColor: UI.line, borderRadius: 14, paddingVertical: 15, paddingHorizontal: 14 }}>
             <Text style={{ fontSize: 17, fontWeight: '700' }}>🇨🇦 +1</Text>
@@ -76,9 +98,8 @@ export default function SignIn() {
   }
 
   return (
-    <Page footer={<Button label={signup ? t('Create my account') : t('Sign in')} onPress={() => verify()} busy={busy} disabled={code.length < 6} />}>
-      {back}
-      <Hero icon="chatbubble-ellipses-outline" title={t('Enter the code')} subtitle={t('We sent a 6-digit code to {phone}.', { phone: prettyPhone(sentTo) })} />
+    <Page header footer={<Button label={signup ? t('Create my account') : t('Sign in')} onPress={() => verify()} busy={busy} disabled={code.length < 6} />}>
+      {header(t('Enter the code'), t('We sent a 6-digit code to {phone}.', { phone: prettyPhone(sentTo) }))}
       <TextInput
         value={code}
         onChangeText={(v) => {

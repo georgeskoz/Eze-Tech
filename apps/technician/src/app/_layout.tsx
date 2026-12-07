@@ -3,6 +3,7 @@ import { Redirect, Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
+import { DEEP, MarkBadge } from '@/lib/brand';
 import { initLang, useLang, useSyncLangToAccount } from '@/lib/i18n';
 import { usePushTaps } from '@/lib/push';
 import { useSession } from '@/lib/useSession';
@@ -19,8 +20,11 @@ export default function RootLayout() {
   useSyncLangToAccount(!!session);
   if (session === undefined || !langReady) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator color={BRAND.green} />
+      // Same look as the splash screen, so the app opens without a white flash.
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: DEEP, gap: 24 }}>
+        <StatusBar style="light" />
+        <MarkBadge size={110} />
+        <ActivityIndicator color={BRAND.yellow} />
       </View>
     );
   }

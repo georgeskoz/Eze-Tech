@@ -9,8 +9,34 @@ import { HANDBACK_REASONS, JobsService } from '../jobs/jobs.service.js';
 
 const Online = z.object({ online: z.boolean() });
 const Location = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
+const POSTAL: Record<string, RegExp> = { CA: /^[A-Za-z]\d[A-Za-z] ?\d[A-Za-z]\d$/, US: /^\d{5}(-\d{4})?$/ };
+/** Canada GST/HST: 9-digit business number + RT + 4 digits. Quebec QST: 10 digits + TQ + 4 digits. */
+const GST_HST = /^\d{9}RT\d{4}$/;
+const QST = /^\d{10}TQ\d{4}$/;
+const taxNumber = z.string().transform((v) => v.toUpperCase().replace(/[\s-]/g, ''));
+const HomeAddress = z.object({
+  countryCode: z.enum(['CA', 'US']),
+  regionCode: z.string().trim().toUpperCase().min(2).max(3),
+  city: z.string().trim().min(2).max(120),
+  street: z.string().trim().min(3).max(200),
+  postalCode: z.string().trim().toUpperCase().max(12),
+}).refine((a) => POSTAL[a.countryCode]!.test(a.postalCode), { message: 'Please check the postal or ZIP code' });
+const Tax = z.object({
+  registered: z.boolean(),
+  gstHstNumber: taxNumber.optional(),
+  qstNumber: taxNumber.optional(),
+  businessName: z.string().trim().max(160).optional(),
+})
+  .refine((x) => !x.gstHstNumber || GST_HST.test(x.gstHstNumber), { message: 'Please check your GST/HST number (9 digits, RT, 4 digits)' })
+  .refine((x) => !x.qstNumber || QST.test(x.qstNumber), { message: 'Please check your QST number (10 digits, TQ, 4 digits)' })
+  .refine((x) => !x.registered || !!x.gstHstNumber, { message: 'Please enter your GST/HST number' });
 const Profile = z.object({
-  fullName: z.string().trim().min(2).max(120),
+  fullName: z.string().trim().min(2).max(120).optional(),
+  firstName: z.string().trim().min(1).max(60).optional(),
+  lastName: z.string().trim().min(1).max(60).optional(),
+  email: z.email().max(200).optional(),
+  /** "I am 18 or older" */
+  adultConfirmed: z.boolean().optional(),
   bio: z.string().trim().max(1000).optional(),
   offersOnsite: z.boolean(),
   offersRemote: z.boolean(),
@@ -19,9 +45,18 @@ const Profile = z.object({
   /** How the technician gets around (old sign-up "mode of transport"). */
   transportMode: z.enum(['car', 'motorcycle', 'bicycle', 'transit', 'walk']).nullable().optional(),
   vehicleText: z.string().trim().max(120).optional(),
-}).refine((p) => p.offersOnsite || p.offersRemote, { message: 'Offer on-site visits, remote support, or both' });
+  homeAddress: HomeAddress.optional(),
+  tax: Tax.optional(),
+})
+  .refine((p) => p.offersOnsite || p.offersRemote, { message: 'Offer on-site visits, remote support, or both' })
+  .refine((p) => !!p.fullName || (!!p.firstName && !!p.lastName), { message: 'Please enter your first and last name' })
+  .refine((p) => !p.tax?.qstNumber || !p.homeAddress || p.homeAddress.regionCode === 'QC', { message: 'A QST number is only for Quebec' });
+const Avatar = z.object({ storagePath: z.string().min(3).max(300) });
 const DocumentInput = z.object({
-  kind: z.enum(['government_id', 'certification', 'insurance', 'police_check', 'resume', 'other']),
+  kind: z.enum(['government_id', 'certification', 'insurance', 'police_check', 'resume', 'drivers_licence', 'other']),
+  /** Which government ID (passport, PR card, green card...). */
+  idType: z.enum(['passport', 'citizenship_card', 'pr_card', 'work_permit', 'green_card', 'us_passport', 'ead_card', 'other']).optional(),
+  side: z.enum(['front', 'back']).optional(),
   storagePath: z.string().min(3).max(300),
   fileName: z.string().max(200).optional(),
 });
@@ -255,13 +290,38 @@ export class TechniciansController {
   @Roles('technician')
   async saveProfile(@CurrentUser() user: AuthUser, @Body() body: unknown) {
     const p = parse(Profile, body);
+    const fullName = p.firstName && p.lastName ? `${p.firstName} ${p.lastName}` : p.fullName!;
+    const a = p.homeAddress;
+    const tax = p.tax;
+    if (tax?.qstNumber && !a) {
+      const [cur] = await this.sql<{ r: string | null }[]>`select home_region_code as r from public.technicians where id = ${user.id}::uuid`;
+      if (cur?.r !== 'QC') throw new BadRequestException('A QST number is only for Quebec');
+    }
     await this.sql.begin(async (tx) => {
-      await tx`update public.profiles set full_name = ${p.fullName} where id = ${user.id}::uuid`;
+      await tx`update public.profiles set full_name = ${fullName},
+                 first_name = ${p.firstName ?? tx`first_name`}, last_name = ${p.lastName ?? tx`last_name`},
+                 email = ${p.email ?? tx`email`}
+               where id = ${user.id}::uuid`;
       await tx`update public.technicians set bio = ${p.bio ?? null}, offers_onsite = ${p.offersOnsite}, offers_remote = ${p.offersRemote},
                  service_radius_km = ${p.serviceRadiusKm},
                  transport_mode = ${p.transportMode === undefined ? this.sql`transport_mode` : p.transportMode},
-                 vehicle_text = ${p.vehicleText === undefined ? this.sql`vehicle_text` : p.vehicleText || null}
+                 vehicle_text = ${p.vehicleText === undefined ? this.sql`vehicle_text` : p.vehicleText || null},
+                 adult_confirmed_at = ${p.adultConfirmed === undefined ? tx`adult_confirmed_at` : p.adultConfirmed ? tx`coalesce(adult_confirmed_at, now())` : null}
                where id = ${user.id}::uuid`;
+      if (a) {
+        await tx`update public.technicians set home_country_code = ${a.countryCode}, home_region_code = ${a.regionCode}, home_city = ${a.city},
+                   home_street = ${a.street}, home_postal_code = ${a.postalCode},
+                   -- QST only applies in Quebec
+                   qst_number = case when ${a.regionCode} = 'QC' then qst_number else null end
+                 where id = ${user.id}::uuid`;
+      }
+      if (tax) {
+        await tx`update public.technicians set tax_registered = ${tax.registered},
+                   gst_hst_number = ${tax.registered ? (tax.gstHstNumber ?? null) : null},
+                   qst_number = ${tax.registered ? (tax.qstNumber ?? null) : null},
+                   business_name = ${tax.businessName || null}
+                 where id = ${user.id}::uuid`;
+      }
       // Skills the technician claims; an admin marks them verified when approving.
       const keep = p.skills.map((s) => s.skillId);
       await tx`delete from public.technician_skills where technician_id = ${user.id}::uuid and not (skill_id = any(${keep}::uuid[]))`;
@@ -274,6 +334,21 @@ export class TechniciansController {
     return this.profileOf(user.id);
   }
 
+  /**
+   * The selfie / profile photo the app uploaded to the public 'avatars' bucket (in the technician's own folder).
+   * Customers see it, and the review team compares it with the ID.
+   */
+  @Post('me/avatar')
+  @Roles('technician')
+  async setAvatar(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const { storagePath } = parse(Avatar, body);
+    if (storagePath.split('/')[0] !== user.id || storagePath.includes('..')) throw new BadRequestException('File must be in your own folder');
+    const base = (process.env.SUPABASE_URL ?? '').replace(/\/$/, '');
+    const url = `${base}/storage/v1/object/public/avatars/${storagePath}`;
+    await this.sql`update public.profiles set avatar_url = ${url} where id = ${user.id}::uuid`;
+    return this.profileOf(user.id);
+  }
+
   /** Record a file the app uploaded to the private storage bucket, in the technician's own folder. */
   @Post('me/documents')
   @Roles('technician')
@@ -281,10 +356,11 @@ export class TechniciansController {
     const d = parse(DocumentInput, body);
     if (d.storagePath.split('/')[0] !== user.id || d.storagePath.includes('..')) throw new BadRequestException('File must be in your own folder');
     const [doc] = await this.sql`
-      insert into public.technician_documents (technician_id, kind, storage_path, file_name)
-      values (${user.id}::uuid, ${d.kind}, ${d.storagePath}, ${d.fileName ?? null})
+      insert into public.technician_documents (technician_id, kind, storage_path, file_name, id_type, side)
+      values (${user.id}::uuid, ${d.kind}, ${d.storagePath}, ${d.fileName ?? null},
+              ${d.kind === 'government_id' ? (d.idType ?? null) : null}, ${d.side ?? null})
       on conflict (storage_path) do nothing
-      returning id, kind, file_name, status, created_at`;
+      returning id, kind, file_name, status, created_at, id_type, side`;
     if (!doc) throw new ConflictException('That file is already on your profile');
     return doc;
   }
@@ -305,12 +381,14 @@ export class TechniciansController {
     return Array.isArray(r?.value) ? (r.value as string[]) : ['government_id', 'police_check'];
   }
 
-  private missingDocs(p: { documents: { kind: string; status: string }[] }, required: string[]) {
+  private missingDocs(p: { documents: { kind: string; status: string }[]; avatar_url?: string | null }, required: string[]) {
     const label: Record<string, string> = {
       government_id: 'a government ID showing you can work in Canada or the USA', police_check: 'a police background check',
-      insurance: 'proof of liability insurance', certification: 'a certification',
+      insurance: 'proof of liability insurance', certification: 'a certification', selfie: 'a selfie (profile photo)',
+      resume: 'your resume',
     };
-    return required.filter((k) => !p.documents.some((d) => d.kind === k && d.status !== 'rejected')).map((k) => label[k] ?? k);
+    const has = (k: string) => (k === 'selfie' ? !!p.avatar_url : p.documents.some((d) => d.kind === k && d.status !== 'rejected'));
+    return required.filter((k) => !has(k)).map((k) => label[k] ?? k);
   }
 
   /**
@@ -324,6 +402,7 @@ export class TechniciansController {
     const missing: string[] = [];
     if (!p.full_name || p.full_name.trim().length < 2) missing.push('your full name');
     if (p.skills.length === 0) missing.push('at least one skill');
+    if (!p.adult_confirmed_at) missing.push('confirmation that you are 18 or older');
     if (missing.length) throw new BadRequestException(`Please add ${missing.join(', ')}`);
     if (p.status === 'approved') return p;
     if (p.status === 'suspended') throw new ConflictException('Your account is suspended. Please contact support.');
@@ -392,9 +471,14 @@ export class TechniciansController {
       id: string; status: string; full_name: string | null; phone: string | null; email: string | null; bio: string | null;
       offers_onsite: boolean; offers_remote: boolean; service_radius_km: string; submitted_at: Date | null; review_note: string | null;
       rating_avg: string | null; rating_count: number; jobs_completed: number; is_online: boolean; created_at: Date;
-      transport_mode: string | null; vehicle_text: string | null;
+      transport_mode: string | null; vehicle_text: string | null; avatar_url: string | null; first_name: string | null; last_name: string | null;
+      adult_confirmed_at: Date | null; home_country_code: string | null; home_region_code: string | null; home_city: string | null;
+      home_street: string | null; home_postal_code: string | null; tax_registered: boolean; gst_hst_number: string | null;
+      qst_number: string | null; business_name: string | null;
     }[]>`
       select t.id, t.status, p.full_name, p.phone, p.email, t.bio, t.offers_onsite, t.offers_remote, t.service_radius_km, t.transport_mode, t.vehicle_text,
+             p.avatar_url, p.first_name, p.last_name, t.adult_confirmed_at, t.home_country_code, t.home_region_code, t.home_city,
+             t.home_street, t.home_postal_code, t.tax_registered, t.gst_hst_number, t.qst_number, t.business_name,
              t.submitted_at, t.review_note, t.rating_avg, t.rating_count, t.jobs_completed, t.is_online, t.created_at
       from public.technicians t join public.profiles p on p.id = t.id where t.id = ${id}::uuid`;
     if (!t) throw new NotFoundException();
@@ -403,9 +487,9 @@ export class TechniciansController {
       from public.technician_skills ts join public.skills s on s.id = ts.skill_id join public.service_categories c on c.id = s.category_id
       where ts.technician_id = ${id}::uuid order by c.sort_order, s.name`;
     const documents = await this.sql<{ id: string; kind: string; file_name: string | null; storage_path: string; status: string; reviewer_note: string | null; created_at: Date }[]>`
-      select id, kind, file_name, storage_path, status, reviewer_note, created_at
+      select id, kind, file_name, storage_path, status, reviewer_note, created_at, id_type, side
       from public.technician_documents where technician_id = ${id}::uuid order by created_at desc`;
-    const missing_documents = this.missingDocs({ documents }, await this.requiredDocs());
+    const missing_documents = this.missingDocs({ documents, avatar_url: t.avatar_url }, await this.requiredDocs());
     return { ...t, service_radius_km: Number(t.service_radius_km), rating_avg: t.rating_avg == null ? null : Number(t.rating_avg), skills, documents, missing_documents };
   }
 }
