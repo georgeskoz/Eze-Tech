@@ -889,4 +889,9 @@ export const FR: Record<string, string> = {
   "GST/HST {n}": "TPS/TVH {n}",
   "QST {n}": "TVQ {n}",
   "Not registered for sales tax": "Non inscrit aux taxes de vente",
+  "This number is a technician account": "Ce numéro est un compte de technicien",
+  "Please sign in with the Eze Tech Pro app, or use another phone number to book help.": "Veuillez vous connecter avec l'application Eze Tech Pro, ou utilisez un autre numéro de téléphone pour demander de l'aide.",
+  "This number is a customer account": "Ce numéro est un compte client",
+  "Please use the Eze Tech app to book help, or sign up as a technician with another phone number.": "Veuillez utiliser l'application Eze Tech pour demander de l'aide, ou inscrivez-vous comme technicien avec un autre numéro de téléphone.",
+  "Already used this number with us? Same steps: you will go straight to your account.": "Vous avez déjà utilisé ce numéro chez nous? Mêmes étapes : vous irez directement à votre compte.",
 };

@@ -68,6 +68,7 @@ export default function SignIn() {
           </View>
         </View>
         <Body muted>{t('Canada and USA numbers. Message and data rates may apply.')}</Body>
+        {signup && <Body muted>{t('Already used this number with us? Same steps: you will go straight to your account.')}</Body>}
         <Pressable onPress={() => router.replace({ pathname: '/sign-in', params: { mode: signup ? 'signin' : 'signup' } })} style={{ alignSelf: 'center', padding: 8 }}>
           <Text style={{ color: UI.greenDark, fontWeight: '700' }}>{signup ? t('Already have an account? Sign in') : t('New here? Sign up')}</Text>
         </Pressable>
