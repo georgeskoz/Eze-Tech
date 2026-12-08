@@ -2,7 +2,7 @@ import type { PayoutStatus, TechnicianProfile } from '@eze/client';
 import { t } from '@eze/client';
 import { router, useFocusEffect } from 'expo-router';
 import { type ReactNode, useCallback, useState } from 'react';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, Text, View } from 'react-native';
 import { LanguagePicker } from '@/lib/i18n';
 import { prettyPhone } from '@/lib/phone';
 import { unregisterPush } from '@/lib/push';
@@ -31,7 +31,13 @@ export default function Profile() {
     }, []),
   );
 
-  if (!profile) return <View style={{ flex: 1, backgroundColor: UI.background }} />;
+  if (!profile) {
+    return (
+      <View style={{ flex: 1, backgroundColor: UI.background, alignItems: 'center', justifyContent: 'center' }}>
+        <ActivityIndicator color={UI.green} />
+      </View>
+    );
+  }
   const status = STATUS[profile.status] ?? { label: profile.status, tone: 'muted' as const };
   const notSent = !profile.submitted_at && profile.status === 'pending_review';
   const docsOk = profile.missing_documents.length === 0;

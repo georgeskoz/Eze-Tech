@@ -1,13 +1,16 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { BRAND, t } from '@eze/client';
-import type { ComponentProps, ReactNode } from 'react';
+import { type ComponentProps, createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  KeyboardAvoidingView,
+  Keyboard,
+  type HostInstance,
+  type KeyboardEvent,
   Platform,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
@@ -38,18 +41,102 @@ export function Screen({ children }: { children: ReactNode }) {
   return <View style={styles.screen}>{children}</View>;
 }
 
+/** Lets a text box ask the page around it to scroll it into view above the keyboard. */
+const RevealContext = createContext<((node: HostInstance | null) => void) | null>(null);
+
+/**
+ * Keeps its content above the on-screen keyboard. Works the same on iPhone and Android (Android 15+ no longer
+ * shrinks the app for the keyboard, so the old Android setting left text boxes hidden under it).
+ */
+export function useKeyboardSpace() {
+  const box = useRef<HostInstance>(null);
+  const [space, setSpace] = useState(0);
+  const measure = useCallback(() => {
+    const kb = Keyboard.isVisible() ? Keyboard.metrics() : undefined;
+    if (!kb || !box.current) return setSpace(0);
+    box.current.measureInWindow((_x, y, _w, h) => setSpace(Math.max(0, Math.round(y + h - kb.screenY))));
+  }, []);
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const show = Keyboard.addListener(showEvent, (e: KeyboardEvent) => {
+      box.current?.measureInWindow((_x, y, _w, h) => setSpace(Math.max(0, Math.round(y + h - e.endCoordinates.screenY))));
+    });
+    const hide = Keyboard.addListener(hideEvent, () => setSpace(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  // Older Android phones still shrink the app themselves: re-measure when our size changes so space is not added twice.
+  return { box, space, onLayout: measure };
+}
+
 /** Full-height scrolling page with safe areas, keyboard handling and an optional sticky footer for the main buttons. */
 export function Page({ children, footer, header = false, tab = false }: { children: ReactNode; footer?: ReactNode; header?: boolean; tab?: boolean }) {
   // A screen inside the bottom tabs: the tab bar already covers the bottom edge.
   const edges = tab ? (header ? [] : ['top']) : header ? ['bottom'] : ['top', 'bottom'];
+  const { box, space, onLayout } = useKeyboardSpace();
+  const scroll = useRef<ScrollViewInstance>(null);
+  const scrollY = useRef(0);
+  const footerHeight = useRef(0);
+  const focused = useRef<HostInstance | null>(null);
+
+  // Scroll the text box being typed in (with its label and hint) so it sits just above the keyboard and buttons.
+  const revealNow = useCallback(() => {
+    const node = focused.current;
+    const kb = Keyboard.isVisible() ? Keyboard.metrics() : undefined;
+    if (!node || !kb) return;
+    node.measureInWindow((_x, top, _w, h) => {
+      const visibleBottom = kb.screenY - footerHeight.current - 12;
+      const over = top + h - visibleBottom;
+      if (over > 0) scroll.current?.scrollTo({ y: scrollY.current + Math.min(over, Math.max(0, top - 60)), animated: true });
+      else if (top < 60) scroll.current?.scrollTo({ y: Math.max(0, scrollY.current + top - 80), animated: true });
+    });
+  }, []);
+  const reveal = useCallback(
+    (node: HostInstance | null) => {
+      focused.current = node;
+      // If the keyboard is already open, scroll now; otherwise the keyboard effect below does it once it opens.
+      if (Keyboard.isVisible()) setTimeout(revealNow, 80);
+    },
+    [revealNow],
+  );
+  useEffect(() => {
+    if (space > 0) {
+      const id = setTimeout(revealNow, 120);
+      return () => clearTimeout(id);
+    }
+  }, [space, revealNow]);
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: UI.background }} edges={edges as ('top' | 'bottom')[]}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-          {children}
-        </ScrollView>
-        {footer ? <View style={styles.footer}>{footer}</View> : null}
-      </KeyboardAvoidingView>
+      <View
+        ref={box}
+        onLayout={() => {
+          onLayout();
+          setTimeout(revealNow, 120);
+        }}
+        style={{ flex: 1, paddingBottom: space }}
+      >
+        <RevealContext.Provider value={reveal}>
+          <ScrollView
+            ref={scroll}
+            contentContainerStyle={styles.page}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            scrollEventThrottle={32}
+            onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)}
+          >
+            {children}
+          </ScrollView>
+        </RevealContext.Provider>
+        {footer ? (
+          <View style={styles.footer} onLayout={(e) => (footerHeight.current = e.nativeEvent.layout.height)}>
+            {footer}
+          </View>
+        ) : null}
+      </View>
     </SafeAreaView>
   );
 }
@@ -122,12 +209,18 @@ export function Button({
 }
 
 export function Field({ label, hint, ...props }: TextInputProps & { label?: string; hint?: string }) {
+  const reveal = useContext(RevealContext);
+  const wrap = useRef<HostInstance>(null);
   return (
-    <View style={{ gap: 6 }}>
+    <View ref={wrap} style={{ gap: 6 }}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
       <TextInput
         placeholderTextColor={UI.muted}
         {...props}
+        onFocus={(e) => {
+          props.onFocus?.(e);
+          reveal?.(wrap.current);
+        }}
         style={[styles.input, props.multiline && { minHeight: 110, textAlignVertical: 'top' }, props.style]}
       />
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}

@@ -3,11 +3,11 @@ import { BRAND, t } from '@eze/client';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { LanguagePicker } from '@/lib/i18n';
 import { unregisterPush } from '@/lib/push';
 import { api, supabase } from '@/lib/supabase';
-import { Body, Button, Field, Screen, Title } from '@/lib/ui';
+import { Body, Button, Field, Page, Title } from '@/lib/ui';
 
 /** My account: name, saved addresses (Home, Office...), sign out and delete account. */
 export default function Account() {
@@ -74,42 +74,40 @@ export default function Account() {
   }
 
   return (
-    <Screen>
-      <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 40 }}>
-        <Title>{t('My account')}</Title>
-        <Body muted>{t('Your name')}</Body>
-        <Field value={name} onChangeText={setName} placeholder={t('Full name')} autoComplete="name" />
-        <Button label={t('Save name')} onPress={saveName} busy={busy === 'name'} />
+    <Page tab header>
+      <Title>{t('My account')}</Title>
+      <Body muted>{t('Your name')}</Body>
+      <Field value={name} onChangeText={setName} placeholder={t('Full name')} autoComplete="name" />
+      <Button label={t('Save name')} onPress={saveName} busy={busy === 'name'} />
 
-        <Title>{t('Saved addresses')}</Title>
-        {addresses.length === 0 && <Body muted>{t('Save your home or office to book faster.')}</Body>}
-        {addresses.map((a) => (
-          <View key={a.id} style={{ backgroundColor: BRAND.surface, borderRadius: 14, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontWeight: '600' }}>{a.label ?? t('Address')}</Text>
-              <Body muted>{a.address_text}</Body>
-            </View>
-            <Pressable accessibilityRole="button" onPress={() => void run(a.id, async () => { await api.me.removeAddress(a.id); await load(); })}>
-              <Text style={{ color: BRAND.danger }}>{t('Remove')}</Text>
-            </Pressable>
+      <Title>{t('Saved addresses')}</Title>
+      {addresses.length === 0 && <Body muted>{t('Save your home or office to book faster.')}</Body>}
+      {addresses.map((a) => (
+        <View key={a.id} style={{ backgroundColor: BRAND.surface, borderRadius: 14, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontWeight: '600' }}>{a.label ?? t('Address')}</Text>
+            <Body muted>{a.address_text}</Body>
           </View>
-        ))}
-        <Field value={label} onChangeText={setLabel} placeholder={t('Name (Home, Office…)')} maxLength={40} />
-        <Field value={addressText} onChangeText={setAddressText} placeholder={t('Street, city, apartment or buzzer')} autoComplete="street-address" />
-        <Button label={t('Save address')} variant="secondary" onPress={addAddress} busy={busy === 'add'} />
+          <Pressable accessibilityRole="button" onPress={() => void run(a.id, async () => { await api.me.removeAddress(a.id); await load(); })}>
+            <Text style={{ color: BRAND.danger }}>{t('Remove')}</Text>
+          </Pressable>
+        </View>
+      ))}
+      <Field value={label} onChangeText={setLabel} placeholder={t('Name (Home, Office…)')} maxLength={40} />
+      <Field value={addressText} onChangeText={setAddressText} placeholder={t('Street, city, apartment or buzzer')} autoComplete="street-address" />
+      <Button label={t('Save address')} variant="secondary" onPress={addAddress} busy={busy === 'add'} />
 
-        <Title>{t('Business account')}</Title>
-        <Body muted>{t('Book for your company and get invoices in its name.')}</Body>
-        <Button label={t('Business account')} variant="secondary" icon="business-outline" onPress={() => router.push('/business')} />
+      <Title>{t('Business account')}</Title>
+      <Body muted>{t('Book for your company and get invoices in its name.')}</Body>
+      <Button label={t('Business account')} variant="secondary" icon="business-outline" onPress={() => router.push('/business')} />
 
-        <Button label={t('Contact us')} variant="secondary" icon="mail-outline" onPress={() => router.push('/contact')} />
+      <Button label={t('Contact us')} variant="secondary" icon="mail-outline" onPress={() => router.push('/contact')} />
 
-        <Title>{t('Language')}</Title>
-        <LanguagePicker />
-        <Title>{t('Account')}</Title>
-        <Button label={t('Sign out')} variant="secondary" onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
-        <Button label={t('Delete my account')} variant="danger" onPress={confirmDelete} busy={busy === 'delete'} />
-      </ScrollView>
-    </Screen>
+      <Title>{t('Language')}</Title>
+      <LanguagePicker />
+      <Title>{t('Account')}</Title>
+      <Button label={t('Sign out')} variant="secondary" onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
+      <Button label={t('Delete my account')} variant="danger" onPress={confirmDelete} busy={busy === 'delete'} />
+    </Page>
   );
 }

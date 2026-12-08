@@ -2,9 +2,9 @@ import type { Organization } from '@eze/client';
 import { BRAND, t } from '@eze/client';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { api } from '@/lib/supabase';
-import { Body, Button, Field, Screen, Title } from '@/lib/ui';
+import { Body, Button, Field, Page, Title } from '@/lib/ui';
 
 /**
  * Business account: register a company and add the contact people who can request support for it.
@@ -52,35 +52,33 @@ export default function Business() {
   }
 
   return (
-    <Screen>
+    <Page header>
       <Stack.Screen options={{ title: t('Business account') }} />
-      <ScrollView contentContainerStyle={{ gap: 12 }}>
-        {orgs.map((o) => (
-          <View key={o.id} style={{ backgroundColor: BRAND.surface, borderRadius: 12, padding: 14 }}>
-            <Text style={{ fontSize: 17, fontWeight: '600' }}>{o.legal_name}</Text>
-            <Text style={{ color: BRAND.muted }}>{o.role === 'owner' ? t('You manage this business') : t('You can request support for this business')}</Text>
-          </View>
-        ))}
-        {!owned && (
-          <>
-            <Title>{t('Register your business')}</Title>
-            <Field value={legalName} onChangeText={setLegalName} placeholder={t('Business legal name')} />
-            <Field value={billingEmail} onChangeText={setBillingEmail} placeholder={t('Billing email (invoices)')} keyboardType="email-address" autoCapitalize="none" />
-            <Field value={gst} onChangeText={setGst} placeholder={t('GST/HST number (optional)')} />
-            <Field value={qst} onChangeText={setQst} placeholder={t('QST number (optional)')} />
-            <Button label={t('Create business account')} onPress={create} busy={busy} />
-          </>
-        )}
-        {owned && (
-          <>
-            <Title>{t('Add a contact person')}</Title>
-            <Body muted>{t('Contacts can request support for {name}. Invoices go to the business.', { name: owned.legal_name })}</Body>
-            <Field value={contactName} onChangeText={setContactName} placeholder={t('Name')} />
-            <Field value={contactEmail} onChangeText={setContactEmail} placeholder={t('Email')} keyboardType="email-address" autoCapitalize="none" />
-            <Button label={t('Add contact')} onPress={addContact} busy={busy} />
-          </>
-        )}
-      </ScrollView>
-    </Screen>
+      {orgs.map((o) => (
+        <View key={o.id} style={{ backgroundColor: BRAND.surface, borderRadius: 12, padding: 14 }}>
+          <Text style={{ fontSize: 17, fontWeight: '600' }}>{o.legal_name}</Text>
+          <Text style={{ color: BRAND.muted }}>{o.role === 'owner' ? t('You manage this business') : t('You can request support for this business')}</Text>
+        </View>
+      ))}
+      {!owned && (
+        <>
+          <Title>{t('Register your business')}</Title>
+          <Field value={legalName} onChangeText={setLegalName} placeholder={t('Business legal name')} />
+          <Field value={billingEmail} onChangeText={setBillingEmail} placeholder={t('Billing email (invoices)')} keyboardType="email-address" autoCapitalize="none" />
+          <Field value={gst} onChangeText={setGst} placeholder={t('GST/HST number (optional)')} />
+          <Field value={qst} onChangeText={setQst} placeholder={t('QST number (optional)')} />
+          <Button label={t('Create business account')} onPress={create} busy={busy} />
+        </>
+      )}
+      {owned && (
+        <>
+          <Title>{t('Add a contact person')}</Title>
+          <Body muted>{t('Contacts can request support for {name}. Invoices go to the business.', { name: owned.legal_name })}</Body>
+          <Field value={contactName} onChangeText={setContactName} placeholder={t('Name')} />
+          <Field value={contactEmail} onChangeText={setContactEmail} placeholder={t('Email')} keyboardType="email-address" autoCapitalize="none" />
+          <Button label={t('Add contact')} onPress={addContact} busy={busy} />
+        </>
+      )}
+    </Page>
   );
 }

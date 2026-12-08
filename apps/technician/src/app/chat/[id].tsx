@@ -2,9 +2,10 @@ import type { ChatMessage } from '@eze/client';
 import { BRAND, locale, t } from '@eze/client';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
+import { Alert, FlatList, Pressable, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/supabase';
-import { Body, Field } from '@/lib/ui';
+import { Body, Field, useKeyboardSpace } from '@/lib/ui';
 
 /** Chat with the other person on a job. New messages arrive every few seconds while the screen is open, and by push otherwise. */
 export default function ChatScreen() {
@@ -15,6 +16,8 @@ export default function ChatScreen() {
   const [sending, setSending] = useState(false);
   const list = useRef<FlatList<ChatMessage>>(null);
   const lastId = useRef(0);
+  const { box, space, onLayout } = useKeyboardSpace();
+  const insets = useSafeAreaInsets();
 
   const load = useCallback(async () => {
     const thread = await api.jobs.messages(id, lastId.current || undefined);
@@ -48,7 +51,7 @@ export default function ChatScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: BRAND.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
+    <View ref={box} onLayout={onLayout} style={{ flex: 1, backgroundColor: BRAND.background, paddingBottom: Math.max(space, insets.bottom) }}>
       <Stack.Screen options={{ title: name ? t('Chat with {name}', { name }) : t('Chat') }} />
       <FlatList
         ref={list}
@@ -56,6 +59,8 @@ export default function ChatScreen() {
         keyExtractor={(m) => String(m.id)}
         contentContainerStyle={{ padding: 16, gap: 8 }}
         onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
+        // Keep the newest message in sight when the keyboard opens.
+        onLayout={() => list.current?.scrollToEnd({ animated: false })}
         ListEmptyComponent={<Body muted>{t('No messages yet. Use chat for things like the door code or parking.')}</Body>}
         renderItem={({ item }) => (
           <View
@@ -92,6 +97,6 @@ export default function ChatScreen() {
           <Body muted>{t('Chat is closed for this job.')}</Body>
         </View>
       )}
-    </KeyboardAvoidingView>
+    </View>
   );
 }
