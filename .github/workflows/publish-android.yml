@@ -10,9 +10,6 @@ on:
       run_id:
         description: "Id of the Phone app builds run (number at the end of its web address)"
         required: true
-  push:
-    branches: [claude/project-thread-ud96lk]
-    paths: [.github/workflows/publish-android.yml]
 
 permissions:
   contents: write
@@ -24,7 +21,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RUN_ID: ${{ inputs.run_id || '47953319486' }}
+      RUN_ID: ${{ inputs.run_id }}
     steps:
       - uses: actions/download-artifact@v4
         with:
