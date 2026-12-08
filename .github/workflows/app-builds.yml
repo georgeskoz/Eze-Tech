@@ -7,7 +7,8 @@
 #   ASC_KEY_P8                      The whole text of that key's .p8 file.
 # Android: "preview" = APK to install directly; "production" = Play Store build.
 # "Build Android here on GitHub" builds the Android file on GitHub's own computer (free, no Expo build
-# used; takes 20-40 min). When it's done, download it under the run's "Artifacts" at the bottom of the page.
+# used; takes 20-40 min). When it's done, it is also put on this page (open it on your phone to install):
+#   https://github.com/georgeskoz/eze-tech/releases/tag/android-test-apps
 # iPhone: always a store build; with "Send to TestFlight" it goes to TestFlight when done.
 name: Phone app builds
 
@@ -37,6 +38,9 @@ on:
         description: "iPhone only: send the build to TestFlight when it's done"
         type: boolean
         default: true
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -102,6 +106,16 @@ jobs:
           name: eze-${{ matrix.app }}-android-${{ inputs.profile }}
           path: ${{ runner.temp }}/eze-${{ matrix.app }}.*
           retention-days: 14
+      - name: Put the Android file on the download page
+        if: env.WANTED == 'true' && env.ANDROID == 'true' && inputs.android_on_github
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view android-test-apps >/dev/null 2>&1 || gh release create android-test-apps \
+            --target main --prerelease --title "Android test apps (latest)" \
+            --notes "Open this page on your Android phone and tap a file below to download and install it. Updated after each Android build." || true
+          gh release upload android-test-apps "$RUNNER_TEMP"/eze-${{ matrix.app }}.* --clobber
       - name: Start the iPhone build on Expo
         if: env.WANTED == 'true' && env.IPHONE == 'true'
         working-directory: apps/${{ matrix.app }}
