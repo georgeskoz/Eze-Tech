@@ -1,0 +1,39 @@
+# Puts the Android test files (APK) from a "Phone app builds" run on one simple page you can open on your phone:
+#   https://github.com/georgeskoz/eze-tech/releases/tag/android-test-apps
+# "Phone app builds" now does this by itself after each Android build. Use this one only to re-publish an older run:
+# GitHub > Actions > "Publish Android test files" > Run workflow, and paste the run's id (the number in its web address).
+name: Publish Android test files
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Id of the Phone app builds run (number at the end of its web address)"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          pattern: eze-*-android-*
+          merge-multiple: true
+          path: apks
+      - name: Put the files on the download page
+        run: |
+          ls -la apks
+          gh release view android-test-apps >/dev/null 2>&1 || gh release create android-test-apps \
+            --target main --prerelease --title "Android test apps (latest)" \
+            --notes "Open this page on your Android phone and tap a file below to download and install it. Updated after each Android build."
+          gh release upload android-test-apps apks/* --clobber
