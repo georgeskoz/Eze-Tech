@@ -1,8 +1,8 @@
 import type { DocumentKind, IdType, TechnicianProfile } from '@eze/client';
 import { DOCUMENT_KINDS, ID_TYPES, t } from '@eze/client';
-import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
-import { pickAndUploadDocument, removeDocument, type UploadSource } from '@/lib/uploadDocument';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Image, Linking, Pressable, Text, View } from 'react-native';
+import { documentLinks, pickAndUploadDocument, removeDocument, type UploadSource } from '@/lib/uploadDocument';
 import { Badge, Chip, Icon, type IconName, UI } from '@/lib/ui';
 
 const ICONS: Record<DocumentKind, IconName> = {
@@ -20,9 +20,25 @@ const ORDER: DocumentKind[] = ['government_id', 'police_check', 'resume', 'certi
 export const isRequired = (kind: DocumentKind) => (DOCUMENT_KINDS.find((k) => k.kind === kind)?.label ?? '').includes('(required)');
 export const docLabel = (kind: DocumentKind) => t(DOCUMENT_KINDS.find((k) => k.kind === kind)?.label ?? kind).replace(t(' (required)'), '');
 
-/** One card per document type. Each offers "Take photo" (camera) or "Choose file" (photo or PDF already on the phone). */
+const SOURCES: { source: UploadSource; icon: IconName; label: string }[] = [
+  { source: 'camera', icon: 'camera-outline', label: 'Take photo' },
+  { source: 'gallery', icon: 'images-outline', label: 'From gallery' },
+  { source: 'file', icon: 'document-outline', label: 'PDF or file' },
+];
+const isImage = (path: string) => /\.(jpe?g|png|heic|heif|webp)$/i.test(path);
+
+/**
+ * One card per document type. Each offers three ways to add it: take a photo now, pick a photo from the gallery, or
+ * pick a PDF/file (Downloads, Drive...). What was added shows right under it, with a small preview of photos.
+ */
 export function DocumentList({ profile, onChange }: { profile: TechnicianProfile; onChange: () => Promise<unknown> }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const [links, setLinks] = useState<Record<string, string>>({});
+  const paths = profile.documents.map((d) => d.storage_path).join('|');
+  useEffect(() => {
+    const list = paths ? paths.split('|') : [];
+    documentLinks(list).then(setLinks).catch(() => setLinks({}));
+  }, [paths]);
   // Which ID the technician is adding: passport, PR card, green card... (old app had one generic upload).
   const country = profile.home_country_code ?? null;
   const idChoices = ID_TYPES.filter((i) => !country || i.country === country || i.country === 'any');
@@ -39,7 +55,8 @@ export function DocumentList({ profile, onChange }: { profile: TechnicianProfile
   async function run(key: string, fn: () => Promise<unknown>) {
     setBusy(key);
     try {
-      await fn();
+      const changed = await fn();
+      if (changed === false) return; // cancelled
       await onChange();
     } catch (e) {
       Alert.alert(t('Something went wrong'), (e as Error).message);
@@ -67,8 +84,21 @@ export function DocumentList({ profile, onChange }: { profile: TechnicianProfile
             </View>
 
             {files.map((d) => (
-              <View key={d.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: UI.background, borderRadius: 10, padding: 10 }}>
-                <Icon name="document-attach-outline" size={18} color={UI.muted} />
+              <View key={d.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: UI.background, borderRadius: 10, padding: 8 }}>
+                <Pressable
+                  accessibilityRole="imagebutton"
+                  accessibilityLabel={t('Open')}
+                  disabled={!links[d.storage_path]}
+                  onPress={() => links[d.storage_path] && void Linking.openURL(links[d.storage_path]!)}
+                >
+                  {isImage(d.storage_path) && links[d.storage_path] ? (
+                    <Image source={{ uri: links[d.storage_path] }} style={{ width: 48, height: 48, borderRadius: 8, backgroundColor: UI.line }} />
+                  ) : (
+                    <View style={{ width: 48, height: 48, borderRadius: 8, backgroundColor: UI.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: UI.line }}>
+                      <Icon name={isImage(d.storage_path) ? 'image-outline' : 'document-text-outline'} size={22} color={UI.muted} />
+                    </View>
+                  )}
+                </Pressable>
                 <View style={{ flex: 1 }}>
                   <Text numberOfLines={1} style={{ color: UI.ink }}>
                     {d.id_type ? `${t(ID_TYPES.find((i) => i.value === d.id_type)?.label ?? d.id_type)}${d.side ? ` · ${d.side === 'front' ? t('Front') : t('Back')}` : ''}` : (d.file_name ?? docLabel(kind))}
@@ -102,8 +132,13 @@ export function DocumentList({ profile, onChange }: { profile: TechnicianProfile
                 )}
               </View>
             )}
-            <View style={{ flexDirection: 'row', gap: 10, opacity: kind === 'government_id' && !idType ? 0.4 : 1 }}>
-              {(['camera', 'file'] as UploadSource[]).map((source) => {
+            {kind === 'government_id' && !idType ? (
+              <Text style={{ color: '#B45309', fontWeight: '600' }}>{t('First choose which ID you are adding, then add the photo.')}</Text>
+            ) : (
+              <Text style={{ color: UI.muted }}>{files.length ? t('Add another:') : t('Add it with one of these:')}</Text>
+            )}
+            <View style={{ flexDirection: 'row', gap: 8, opacity: kind === 'government_id' && !idType ? 0.4 : 1 }}>
+              {SOURCES.map(({ source, icon, label }) => {
                 const key = `${kind}-${source}`;
                 return (
                   <Pressable
@@ -116,13 +151,13 @@ export function DocumentList({ profile, onChange }: { profile: TechnicianProfile
                       )
                     }
                     style={({ pressed }) => ({
-                      flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderRadius: 12,
+                      flex: 1, gap: 4, alignItems: 'center', justifyContent: 'center', paddingVertical: 10, paddingHorizontal: 4, borderRadius: 12, minHeight: 64,
                       backgroundColor: source === 'camera' ? UI.yellow : UI.background, borderWidth: 1, borderColor: source === 'camera' ? UI.yellow : UI.line,
                       opacity: pressed || (busy && busy !== key) ? 0.6 : 1,
                     })}
                   >
-                    {busy === key ? <ActivityIndicator color={UI.ink} /> : <Icon name={source === 'camera' ? 'camera-outline' : 'folder-open-outline'} size={19} />}
-                    <Text style={{ fontWeight: '700', color: UI.ink }}>{source === 'camera' ? t('Take photo') : t('Choose file')}</Text>
+                    {busy === key ? <ActivityIndicator color={UI.ink} /> : <Icon name={icon} size={22} />}
+                    <Text style={{ fontWeight: '700', color: UI.ink, fontSize: 13, textAlign: 'center' }}>{busy === key ? t('Uploading…') : t(label)}</Text>
                   </Pressable>
                 );
               })}

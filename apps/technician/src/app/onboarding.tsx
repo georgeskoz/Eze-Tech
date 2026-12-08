@@ -1,11 +1,11 @@
 import type { SkillCategory, TechnicianProfile, TransportMode } from '@eze/client';
 import { t } from '@eze/client';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Switch, Text, View } from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, BackHandler, Pressable, Switch, Text, View } from 'react-native';
 import { useLang } from '@/lib/i18n';
 import { COUNTRIES, type Country } from '@/lib/regions';
-import { takeSelfie } from '@/lib/uploadDocument';
+import { finishPendingUpload, takeSelfie } from '@/lib/uploadDocument';
 import { DocumentList } from '@/lib/DocumentList';
 import { categoryIcon } from '@/lib/skillIcons';
 import { api, supabase } from '@/lib/supabase';
@@ -56,6 +56,11 @@ export default function Onboarding() {
   const [qst, setQst] = useState('');
   const [businessName, setBusinessName] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
+  // The photo just taken, shown right away while it uploads (and if the upload fails, so they see what happened).
+  const [localPhoto, setLocalPhoto] = useState<string | null>(null);
+  // Set when a step is opened with Edit from the last screen: saving goes back there instead of to the next step.
+  const [returnTo, setReturnTo] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [bio, setBio] = useState('');
   const [onsite, setOnsite] = useState(true);
   const [remote, setRemote] = useState(false);
@@ -68,8 +73,15 @@ export default function Onboarding() {
   const [done, setDone] = useState(false);
 
   const reload = useCallback(async () => setProfile(await api.technician.profile()), []);
-  useEffect(() => {
-    Promise.all([api.technician.profile(), api.skills()])
+  const load = useCallback(() => {
+    setLoadError(null);
+    // If Android closed the app while the camera was open, finish uploading that photo first.
+    finishPendingUpload()
+      .then((done) => {
+        if (done === 'document') setStep(STEPS.indexOf('documents'));
+      })
+      .catch((e) => Alert.alert(t('Your last photo did not upload'), (e as Error).message))
+      .then(() => Promise.all([api.technician.profile(), api.skills()]))
       .then(([p, c]) => {
         setProfile(p);
         setCategories(c);
@@ -95,8 +107,9 @@ export default function Onboarding() {
         setVehicle(p.vehicle_text ?? '');
         setLevels(Object.fromEntries(p.skills.map((s) => [s.skill_id, s.proficiency])));
       })
-      .catch((e) => Alert.alert(t('Could not load your profile'), e.message));
+      .catch((e) => setLoadError((e as Error).message));
   }, []);
+  useEffect(load, [load]);
 
   const emailOk = email.trim() === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const postalOk = !!country && country.postal.re.test(postal.trim());
@@ -141,6 +154,11 @@ export default function Onboarding() {
     try {
       if (key !== 'documents' && key !== 'payouts' && key !== 'review') await save(key);
       if (editing) return router.back();
+      if (returnTo != null) {
+        setStep(returnTo);
+        setReturnTo(null);
+        return;
+      }
       if (key === 'review') {
         await save(key);
         await api.technician.submitForReview();
@@ -154,12 +172,67 @@ export default function Onboarding() {
       setBusy(false);
     }
   }
-  const back = () => (step === 0 || editing ? (router.canGoBack() ? router.back() : void supabase.auth.signOut()) : setStep((s) => s - 1));
+  const back = () => {
+    if (returnTo != null) {
+      setStep(returnTo);
+      setReturnTo(null);
+    } else if (step > 0 && !editing) setStep((s) => s - 1);
+    else if (router.canGoBack()) router.back();
+    else
+      Alert.alert(t('Leave sign-up?'), t('What you saved is kept. You can come back with the same phone number.'), [
+        { text: t('Stay'), style: 'cancel' },
+        { text: t('Sign out'), style: 'destructive', onPress: () => void supabase.auth.signOut() },
+      ]);
+  };
+  // Android's back button goes to the previous step instead of closing the whole sign-up.
+  const backRef = useRef(back);
+  backRef.current = back;
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        backRef.current();
+        return true;
+      });
+      return () => sub.remove();
+    }, []),
+  );
+
+  const editStep = (k: (typeof STEPS)[number]) => {
+    setReturnTo(STEPS.indexOf('review'));
+    setStep(STEPS.indexOf(k));
+  };
+
+  async function changePhoto(source: 'camera' | 'gallery') {
+    setPhotoBusy(true);
+    try {
+      const saved = await takeSelfie(source, setLocalPhoto);
+      if (saved) setProfile(saved);
+    } catch (e) {
+      setLocalPhoto(null);
+      Alert.alert(t('Your photo did not upload'), (e as Error).message);
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+  const askPhoto = () =>
+    Alert.alert(t('Profile photo'), t('Take a selfie now, or pick a photo of your face from your gallery.'), [
+      { text: t('Cancel'), style: 'cancel' },
+      { text: t('From gallery'), onPress: () => void changePhoto('gallery') },
+      { text: t('Take a selfie'), onPress: () => void changePhoto('camera') },
+    ]);
 
   if (!profile) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: UI.background }}>
-        <ActivityIndicator color={UI.green} />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: UI.background, padding: 24, gap: 16 }}>
+        {loadError ? (
+          <>
+            <Body center>{t('Could not load your profile')}</Body>
+            <Body muted center>{loadError}</Body>
+            <Button label={t('Try again')} onPress={load} />
+          </>
+        ) : (
+          <ActivityIndicator color={UI.green} />
+        )}
       </View>
     );
   }
@@ -179,18 +252,32 @@ export default function Onboarding() {
     );
   }
 
+  // Say why the button is greyed out, instead of leaving people guessing.
+  const why = canContinue
+    ? null
+    : key === 'about'
+      ? !firstName.trim() || !lastName.trim() ? t('Add your first and last name.') : !emailOk ? t('Please check the email address') : t('Tick "I am 18 years old or older" to continue.')
+      : key === 'address' ? t('Fill in every line of your address to continue.')
+      : key === 'work' ? t('Choose on-site visits, remote support, or both.')
+      : key === 'skills' ? t('Pick at least one skill to continue.')
+      : key === 'taxes' ? t('Check the tax number format, or turn the switch off.')
+      : null;
   const footer = (
-    <Button
+    <View style={{ gap: 8 }}>
+      {why ? <Text style={{ color: '#B45309', textAlign: 'center', fontWeight: '600' }}>{why}</Text> : null}
+      <Button
       label={editing ? t('Save') : key === 'review' ? t('Send my profile for review') : key === 'payouts' || key === 'documents' ? t('Continue') : t('Save and continue')}
       icon={key === 'review' && !editing ? 'paper-plane-outline' : undefined}
       onPress={next}
       busy={busy}
       disabled={!canContinue}
-    />
+      />
+    </View>
   );
 
   return (
-    <Page footer={footer}>
+    // A new key per step so each step opens at the top instead of where the last one was scrolled.
+    <Page key={key} footer={footer}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={t('Back')} onPress={back} hitSlop={10}>
           <Icon name={editing ? 'close' : 'arrow-back'} size={26} />
@@ -206,24 +293,15 @@ export default function Onboarding() {
               accessibilityRole="button"
               accessibilityLabel={t('Take a selfie')}
               disabled={photoBusy}
-              onPress={async () => {
-                setPhotoBusy(true);
-                try {
-                  if (await takeSelfie()) await reload();
-                } catch (e) {
-                  Alert.alert(t('Something went wrong'), (e as Error).message);
-                } finally {
-                  setPhotoBusy(false);
-                }
-              }}
+              onPress={askPhoto}
             >
-              <Avatar name={`${firstName} ${lastName}`} uri={profile.avatar_url} size={110} />
+              <Avatar name={`${firstName} ${lastName}`} uri={localPhoto ?? profile.avatar_url} size={110} />
               <View style={{ position: 'absolute', right: 0, bottom: 0, width: 38, height: 38, borderRadius: 19, backgroundColor: UI.green, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: UI.background }}>
                 {photoBusy ? <ActivityIndicator color="#fff" /> : <Icon name="camera" size={18} color="#fff" />}
               </View>
             </Pressable>
             <Text style={{ fontWeight: '700', color: profile.avatar_url ? UI.greenDark : UI.ink }}>
-              {profile.avatar_url ? t('Looking good! Tap to retake.') : t('Take a selfie for your profile photo')}
+              {photoBusy && localPhoto ? t('Saving your photo…') : profile.avatar_url ? t('Looking good! Tap to change it.') : t('Tap the circle to add your profile photo')}
             </Text>
             <Body muted center>{t('Face the camera in good light, no sunglasses or hat. We compare it with your ID.')}</Body>
           </View>
@@ -373,7 +451,7 @@ export default function Onboarding() {
 
       {key === 'documents' && (
         <>
-          <Hero icon="folder-open-outline" title={t('Your documents')} subtitle={t('Take a photo with your camera or choose a file (photo or PDF) from your phone.')} />
+          <Hero icon="folder-open-outline" title={t('Your documents')} subtitle={t('For each document: take a photo now, pick a photo from your gallery, or choose a PDF or file (Downloads, Drive…).')} />
           <Card tone="green">
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <Icon name="lock-closed-outline" size={20} color={UI.greenDark} />
@@ -466,35 +544,35 @@ export default function Onboarding() {
             title={t('About you')}
             text={[`${firstName} ${lastName}`.trim() || '—', profile.avatar_url ? null : t('No selfie yet')].filter(Boolean).join(' · ')}
             warn={!profile.avatar_url}
-            onEdit={() => setStep(STEPS.indexOf('about'))}
+            onEdit={() => editStep('about')}
           />
           <Summary
             icon="home-outline"
             title={t('Address')}
             text={addressOk ? `${city.trim()}, ${region}` : t('Not added yet')}
             warn={!addressOk}
-            onEdit={() => setStep(STEPS.indexOf('address'))}
+            onEdit={() => editStep('address')}
           />
           <Summary
             icon="navigate-outline"
             title={t('How you work')}
             text={[onsite ? t('On-site, up to {n} km', { n: radius }) : null, remote ? t('Remote support') : null].filter(Boolean).join(' · ')}
-            onEdit={() => setStep(STEPS.indexOf('work'))}
+            onEdit={() => editStep('work')}
           />
-          <Summary icon="construct-outline" title={t('Skills')} text={t('{n} skills chosen', { n: skillCount })} onEdit={() => setStep(STEPS.indexOf('skills'))} />
+          <Summary icon="construct-outline" title={t('Skills')} text={t('{n} skills chosen', { n: skillCount })} onEdit={() => editStep('skills')} />
           <Summary
             icon="folder-open-outline"
             title={t('Documents')}
             text={profile.missing_documents.length ? t('Still needed: {docs}', { docs: profile.missing_documents.map((m) => t(m)).join(t(' and ')) }) : t('All required documents added')}
             warn={profile.missing_documents.length > 0}
-            onEdit={() => setStep(STEPS.indexOf('documents'))}
+            onEdit={() => editStep('documents')}
           />
           {country?.code === 'CA' && (
             <Summary
               icon="receipt-outline"
               title={t('Sales tax')}
               text={taxRegistered ? [cleanTax(gst), isQuebec && qst ? cleanTax(qst) : null].filter(Boolean).join(' · ') : t('Small supplier (not registered)')}
-              onEdit={() => setStep(STEPS.indexOf('taxes'))}
+              onEdit={() => editStep('taxes')}
             />
           )}
         </>

@@ -1,7 +1,7 @@
 import { t } from '@eze/client';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, BackHandler, Pressable, Text, TextInput, View } from 'react-native';
 import { prettyPhone, toE164 } from '@/lib/phone';
 import { supabase } from '@/lib/supabase';
 import { Body, Button, Field, Hero, Icon, Page, UI } from '@/lib/ui';
@@ -22,11 +22,25 @@ export default function SignIn() {
     return () => clearTimeout(id);
   }, [wait]);
 
+  // Android's back button on the code screen returns to the phone number instead of leaving.
+  useFocusEffect(
+    useCallback(() => {
+      if (!sentTo) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        setSentTo(null);
+        return true;
+      });
+      return () => sub.remove();
+    }, [sentTo]),
+  );
+
   async function sendCode() {
     const e164 = toE164(phone);
     if (!e164) return Alert.alert(t('Check your number'), t('Enter a 10-digit mobile number, for example 613 555 0100.'));
     setBusy(true);
-    const { error } = await supabase.auth.signInWithOtp({ phone: e164, options: { data: { role: 'customer' } } });
+    const { error } = await supabase.auth
+      .signInWithOtp({ phone: e164, options: { data: { role: 'customer' } } })
+      .catch((e: Error) => ({ error: e })); // no internet: show the message instead of a stuck button
     setBusy(false);
     if (error) return Alert.alert(t('Could not send code'), error.message);
     setSentTo(e164);
@@ -37,7 +51,7 @@ export default function SignIn() {
   async function verify(token = code) {
     if (!sentTo || token.length < 6) return;
     setBusy(true);
-    const { error } = await supabase.auth.verifyOtp({ phone: sentTo, token, type: 'sms' });
+    const { error } = await supabase.auth.verifyOtp({ phone: sentTo, token, type: 'sms' }).catch((e: Error) => ({ error: e }));
     setBusy(false);
     if (error) Alert.alert(t('Wrong code'), t('That code did not work. Check the text message and try again.'));
     // On success the app moves on by itself.

@@ -1,8 +1,8 @@
 import { i18n, t } from '@eze/client';
 import * as Location from 'expo-location';
-import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, BackHandler, Pressable, Text, View } from 'react-native';
 import { COUNTRIES, type Country } from '@/lib/regions';
 import { api } from '@/lib/supabase';
 import { Body, Button, Card, Chip, Field, Hero, Icon, Page, Steps, UI } from '@/lib/ui';
@@ -77,7 +77,18 @@ export default function SignUp() {
     setBusy(true);
     try {
       const regionName = regions.find((x) => x.code === region)?.en ?? region;
-      const [hit] = await Location.geocodeAsync(`${street.trim()}, ${city.trim()}, ${regionName} ${postal.trim()}, ${country.en}`).catch(() => []);
+      // Find the map point: the full address first, then the postal code, then the city (so a new street or an
+      // unusual spelling does not block sign-up).
+      const tries = [
+        `${street.trim()}, ${city.trim()}, ${regionName} ${postal.trim()}, ${country.en}`,
+        `${postal.trim()}, ${country.en}`,
+        `${city.trim()}, ${regionName}, ${country.en}`,
+      ];
+      let hit: Location.LocationGeocodedLocation | undefined;
+      for (const q of tries) {
+        [hit] = await Location.geocodeAsync(q).catch(() => []);
+        if (hit) break;
+      }
       if (!hit) throw new Error(t("We couldn't find that address. Check the street and city."));
       await api.me.signup({
         accountType: kind,
@@ -96,8 +107,23 @@ export default function SignUp() {
   }
 
   const next = () => (step < 2 ? setStep(step + 1) : void finish());
+  // Android's back button goes to the previous step instead of leaving sign-up (and losing what was typed).
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (stepRef.current === 0) return false;
+        setStep(stepRef.current - 1);
+        return true;
+      });
+      return () => sub.remove();
+    }, []),
+  );
   return (
+    // A new key per step so each step opens at the top.
     <Page
+      key={step}
       footer={
         <View style={{ gap: 8 }}>
           <Button label={step < 2 ? t('Continue') : t('Finish sign-up')} icon={step < 2 ? 'arrow-forward' : 'checkmark'} disabled={!ready} busy={busy} onPress={next} />
@@ -122,7 +148,7 @@ export default function SignUp() {
           {kind === 'business' && <Body muted>{t('Contact person')}</Body>}
           <Field label={t('First name')} value={firstName} onChangeText={setFirstName} autoComplete="given-name" textContentType="givenName" autoCapitalize="words" maxLength={80} />
           <Field label={t('Last name')} value={lastName} onChangeText={setLastName} autoComplete="family-name" textContentType="familyName" autoCapitalize="words" maxLength={80} />
-          <Field label={t('Email')} hint={t('For your receipts and invoices.')} value={email} onChangeText={setEmail} autoComplete="email" textContentType="emailAddress" keyboardType="email-address" autoCapitalize="none" maxLength={200} />
+          <Field label={t('Email')} hint={email.trim().length > 3 && !EMAIL.test(email.trim()) ? t('Please check the email address') : t('For your receipts and invoices.')} value={email} onChangeText={setEmail} autoComplete="email" textContentType="emailAddress" keyboardType="email-address" autoCapitalize="none" maxLength={200} />
         </>
       )}
 
