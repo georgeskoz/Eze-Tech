@@ -134,6 +134,17 @@ jobs:
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc_key.p8"
           export EXPO_ASC_API_KEY_PATH="$RUNNER_TEMP/asc_key.p8"
           SUBMIT=""
-          if [ "${{ inputs.testflight }}" = "true" ]; then SUBMIT="--auto-submit"; fi
+          if [ "${{ inputs.testflight }}" = "true" ]; then
+            ASC_APP_ID=$(jq -r '.submit.production.ios.ascAppId // empty' eas.json)
+            if [ -z "$ASC_APP_ID" ]; then
+              echo "::warning::${{ matrix.app }}: no App Store Connect Apple ID in eas.json yet, so this build is NOT sent to TestFlight."
+            else
+              # Give EAS Submit the same App Store Connect key (needed in --non-interactive mode).
+              jq --arg p "$EXPO_ASC_API_KEY_PATH" --arg k "$EXPO_ASC_KEY_ID" --arg i "$EXPO_ASC_ISSUER_ID" \
+                '.submit.production.ios += {ascApiKeyPath: $p, ascApiKeyId: $k, ascApiKeyIssuerId: $i}' eas.json > "$RUNNER_TEMP/eas.json"
+              cp "$RUNNER_TEMP/eas.json" eas.json
+              SUBMIT="--auto-submit"
+            fi
+          fi
           eas build --platform ios --profile production --non-interactive --no-wait $SUBMIT
           rm -f "$RUNNER_TEMP/asc_key.p8"
