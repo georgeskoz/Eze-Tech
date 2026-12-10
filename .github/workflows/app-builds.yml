@@ -10,6 +10,8 @@
 # used; takes 20-40 min). When it's done, it is also put on this page (open it on your phone to install):
 #   https://github.com/georgeskoz/eze-tech/releases/tag/android-test-apps
 # iPhone: always a store build; with "Send to TestFlight" it goes to TestFlight when done.
+#   The first iPhone build creates the Apple signing certificate + profile with the ASC key
+#   (.github/scripts/eas-ios-build.exp answers EAS's questions); later builds reuse them.
 name: Phone app builds
 
 on:
@@ -120,6 +122,10 @@ jobs:
         if: env.WANTED == 'true' && env.IPHONE == 'true'
         working-directory: apps/${{ matrix.app }}
         env:
+          # Interactive mode is needed so EAS can create the signing certificate + profile itself.
+          CI: "false"
+          FORCE_COLOR: "0"
+          LANG: C.UTF-8
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           EXPO_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           EXPO_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -133,6 +139,8 @@ jobs:
           umask 077
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc_key.p8"
           export EXPO_ASC_API_KEY_PATH="$RUNNER_TEMP/asc_key.p8"
+          # Push notification key is set up separately; don't let EAS ask about it here.
+          jq '.cli.promptToConfigurePushNotifications = false' eas.json > "$RUNNER_TEMP/eas.json" && cp "$RUNNER_TEMP/eas.json" eas.json
           SUBMIT=""
           if [ "${{ inputs.testflight }}" = "true" ]; then
             ASC_APP_ID=$(jq -r '.submit.production.ios.ascAppId // empty' eas.json)
@@ -146,5 +154,9 @@ jobs:
               SUBMIT="--auto-submit"
             fi
           fi
-          eas build --platform ios --profile production --non-interactive --no-wait $SUBMIT
+          # When both apps build at once, let the customer app create the shared Apple certificate first
+          # so the technician app reuses it (Apple allows only 3).
+          if [ "${{ matrix.app }}" = "technician" ] && [ "${{ inputs.app }}" = "both" ]; then sleep 150; fi
+          command -v expect >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q expect; }
+          expect "$GITHUB_WORKSPACE/.github/scripts/eas-ios-build.exp" $SUBMIT
           rm -f "$RUNNER_TEMP/asc_key.p8"

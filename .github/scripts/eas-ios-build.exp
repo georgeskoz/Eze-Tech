@@ -1,0 +1,48 @@
+#!/usr/bin/expect -f
+# Runs `eas build --platform ios` in interactive mode and answers its questions.
+# Why: EAS only CREATES the iPhone signing certificate and provisioning profile in interactive
+# mode (with --non-interactive it stops with "Credentials are not set up"). With the App Store
+# Connect API key in the EXPO_ASC_* env vars it talks to Apple by itself, no Apple ID login.
+# Once the certificate and profile are saved on Expo, later builds ask nothing.
+# Usage: expect eas-ios-build.exp [extra eas build flags...]
+# Needs CI=false and FORCE_COLOR=0 in the environment.
+set timeout 900
+log_user 1
+set prompts 0
+
+# A yes/no question as the "prompts" library draws it: "? <question> › (Y/n)".
+# "…" marks an already answered question, so it is never matched again.
+proc yn {question} { return "(?:$question)\[^…›\]*›\[^…\\n\]*\\((?:Y/n|y/N)\\)" }
+
+spawn eas build --platform ios --profile production --no-wait {*}$argv
+
+expect {
+  -re {Select certificates to revoke[^…›]*›} {
+    puts "\n::error::Your Apple account already has the maximum of 3 iPhone distribution certificates. Revoke an old one at developer.apple.com > Certificates (it does not affect apps already in the App Store), then run this again."
+    exit 2
+  }
+  -re [yn {Would you like to try again}] {
+    puts "\n::error::Signing in to Apple with the App Store Connect key failed. Check the GitHub secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID."
+    exit 3
+  }
+  -re [yn {log in to your Apple account|Reuse this distribution certificate|Reuse this (?:Apple )?Push Key|reuse the original profile|Generate a new [^?]*\?|Regenerate internal TestFlight group}] {
+    sleep 0.3; send "y"; exp_continue
+  }
+  -re [yn {\?}] {
+    # Any other yes/no question: take the suggested answer.
+    incr prompts
+    if {$prompts > 25} { puts "\n::error::Too many unexpected questions from EAS."; exit 4 }
+    sleep 0.3; send "\r"; exp_continue
+  }
+  -re {›[^…\n]*Use arrow-keys} {
+    # Any list question: take the first (suggested) choice.
+    incr prompts
+    if {$prompts > 25} { puts "\n::error::Too many unexpected questions from EAS."; exit 4 }
+    sleep 0.3; send "\r"; exp_continue
+  }
+  timeout { puts "\n::error::EAS stopped answering (maybe a question this script does not know)."; exit 5 }
+  eof
+}
+
+lassign [wait] pid spawnid os_error status
+exit $status
