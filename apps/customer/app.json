@@ -59,7 +59,8 @@
           "backgroundColor": "#FFFFFF"
         }
       ],
-      "./plugins/withNoReleaseLint"
+      "./plugins/withNoReleaseLint",
+      "./plugins/withStripeCocoaPods"
     ],
     "experiments": {
       "typedRoutes": true
