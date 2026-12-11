@@ -14,7 +14,8 @@
         "UIBackgroundModes": [
           "remote-notification"
         ],
-        "CFBundleAllowMixedLocalizations": true
+        "CFBundleAllowMixedLocalizations": true,
+        "NSCameraUsageDescription": "Eze Tech uses your camera to scan your payment card, so you don't have to type the card number."
       },
       "config": {
         "usesNonExemptEncryption": false

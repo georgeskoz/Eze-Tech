@@ -1,3 +1,4 @@
 {
-  "NSLocationWhenInUseUsageDescription": "Eze Tech utilise votre position pour afficher les techniciens, les prix et les heures d’arrivée près de vous."
+  "NSLocationWhenInUseUsageDescription": "Eze Tech utilise votre position pour afficher les techniciens, les prix et les heures d’arrivée près de vous.",
+  "NSCameraUsageDescription": "Eze Tech utilise votre caméra pour numériser votre carte de paiement, pour que vous n’ayez pas à taper le numéro de la carte."
 }
