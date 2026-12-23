@@ -29,8 +29,8 @@ export function AiHelper({ where, onBook }: Props) {
     try {
       setResult(await api.assist.triage({ description: text.trim(), lat: where.lat, lng: where.lng, countryCode: where.countryCode, language: i18n.get() }));
     } catch (e) {
-      // AI off, busy or over the limit: the customer just picks a service below.
-      setNote(e instanceof ApiError && (e.status === 503 || e.status === 429) ? e.message : t('The helper is not available right now. Pick a service below.'));
+      // AI off, busy or over the limit: the customer just picks a category on Home.
+      setNote(e instanceof ApiError && (e.status === 503 || e.status === 429) ? e.message : t('The helper is not available right now. Pick a category on Home instead.'));
     } finally {
       setBusy(false);
     }

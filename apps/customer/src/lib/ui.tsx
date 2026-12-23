@@ -27,6 +27,11 @@ export const UI = {
   greenSoft: '#EAF4E8',
   greenDark: '#3B7A36',
   line: '#E7E5DF',
+  /** From Georges' 2026 screens: dark green header, round buttons and grey-green text on it, pale green icon tiles. */
+  forest: '#1E5A3A',
+  forestLight: '#3C7055',
+  onForest: '#C5D6CC',
+  mint: '#E7F4EA',
   radius: 16,
 };
 
@@ -247,11 +252,23 @@ export function Chip({ label, selected, onPress, icon }: { label: string; select
   );
 }
 
-/** Progress bar for a wizard: "Step 2 of 5". */
-export function Steps({ current, total, label }: { current: number; total: number; label?: string }) {
+/** Small capitals above a group ("CATEGORIES"). */
+export function SectionLabel({ children }: { children: ReactNode }) {
+  return <Text style={{ fontSize: 13, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: UI.muted, marginTop: 4 }}>{children}</Text>;
+}
+
+/** Progress bar for a wizard: "Step 2 of 5", with an optional tag on the right saying what to do in this step. */
+export function Steps({ current, total, label, tag }: { current: number; total: number; label?: string; tag?: string }) {
   return (
-    <View style={{ gap: 6 }}>
-      {label ? <Text style={styles.hint}>{label}</Text> : null}
+    <View style={{ gap: tag ? 12 : 6 }}>
+      {tag ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <Text style={{ fontSize: 15, fontWeight: '700', color: UI.forest }}>{label}</Text>
+          <View style={{ borderWidth: 1, borderColor: UI.line, borderRadius: 11, paddingVertical: 5, paddingHorizontal: 10 }}>
+            <Text style={{ fontSize: 13, fontWeight: '700', color: UI.ink }}>{tag}</Text>
+          </View>
+        </View>
+      ) : label ? <Text style={styles.hint}>{label}</Text> : null}
       <View style={{ flexDirection: 'row', gap: 6 }}>
         {Array.from({ length: total }, (_, i) => (
           <View key={i} style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: i <= current ? UI.green : UI.line }} />
