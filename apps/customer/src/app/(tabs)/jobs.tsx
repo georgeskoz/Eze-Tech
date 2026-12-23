@@ -23,6 +23,16 @@ const SHORT_TEXT: Record<string, string> = {
   cancelled: 'Cancelled',
   expired: 'No technician found',
 };
+/** The same for a package: from the courier's side of the trip. */
+const PACKAGE_TEXT: Record<string, string> = {
+  searching: 'Finding a courier',
+  offered: 'Finding a courier',
+  en_route: 'Going to the pickup',
+  arrived: 'At the pickup',
+  in_progress: 'On the way',
+  completed: 'Finished',
+  expired: 'No courier found',
+};
 const ACTIVE = ['searching', 'offered', 'accepted', 'en_route', 'arrived', 'in_progress', 'pending_completion'];
 type View3 = 'active' | 'history' | 'receipts';
 type Receipt = Awaited<ReturnType<typeof api.invoices.list>>[number];
@@ -70,18 +80,19 @@ export default function MyJobs() {
         </>
       )}
       {view !== 'receipts' && shown.map((j) => {
-        const open = () => router.push({ pathname: '/job/[id]', params: { id: j.id } });
+        const pack = j.kind === 'package';
+        const open = () => router.push(pack ? { pathname: '/package/[id]', params: { id: j.id } } : { pathname: '/job/[id]', params: { id: j.id } });
         const rate = ['completed', 'paid'].includes(j.status) && !j.has_review;
         const first = j.technician_name?.split(' ')[0];
         return (
           <Pressable key={j.id} accessibilityRole="button" onPress={open} style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}>
             <Card>
               <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
-                <Text style={{ flex: 1, fontSize: 18, fontWeight: '800', color: UI.ink }}>{j.title}</Text>
-                <Badge label={t(SHORT_TEXT[j.status] ?? j.status)} tone={j.status === 'expired' ? 'danger' : tone(j.status)} />
+                <Text style={{ flex: 1, fontSize: 18, fontWeight: '800', color: UI.ink }}>{pack ? t('Package delivery') : j.title}</Text>
+                <Badge label={t((pack ? PACKAGE_TEXT[j.status] : undefined) ?? SHORT_TEXT[j.status] ?? j.status)} tone={j.status === 'expired' ? 'danger' : tone(j.status)} />
               </View>
               <Text style={{ fontSize: 15, color: UI.muted }}>
-                {j.delivery_mode === 'remote' ? t('Remote support') : t('On-site visit')}{first ? ` · ${first}` : ''}
+                {pack ? t('To {address}', { address: j.dropoff_address ?? '' }) : j.delivery_mode === 'remote' ? t('Remote support') : t('On-site visit')}{first ? ` · ${first}` : ''}
               </Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <Stat label={t('Date')} value={new Date(j.created_at).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })} />

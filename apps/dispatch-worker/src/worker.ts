@@ -1,5 +1,5 @@
 import { dispatchNext, expireOffers, findStalledAutoJobs, type DispatchConfig, type Sql } from '@eze/db';
-import type { JobEvent, JobMessageEvent, Notifier } from './notifier.js';
+import type { JobEvent, JobMessageEvent, Notifier, PackageEvent } from './notifier.js';
 
 export interface WorkerOptions {
   tickMs: number;
@@ -13,6 +13,7 @@ export interface WorkerOptions {
  *  - every few ticks: sweep auto jobs still searching (missed notifications, techs that just came online).
  *  - LISTEN eze_job_event: every job status change -> push the technician (ring) or the customer (updates).
  *  - LISTEN eze_job_message: chat message -> push the other person.
+ *  - LISTEN eze_package_event: a package step between two statuses (at the drop-off, couldn't deliver).
  * Several workers can run at once: create_job_offer only succeeds while the job is 'searching'.
  */
 export class DispatchWorker {
@@ -32,6 +33,7 @@ export class DispatchWorker {
     await this.sql.listen('eze_dispatch', (jobId) => void this.handle(jobId));
     await this.sql.listen('eze_job_event', (payload) => void this.onJobEvent(payload));
     await this.sql.listen('eze_job_message', (payload) => void this.onJobMessage(payload));
+    await this.sql.listen('eze_package_event', (payload) => void this.onPackageEvent(payload));
     this.timer = setInterval(() => void this.tick(), this.opts.tickMs);
     console.log(JSON.stringify({ evt: 'worker_started', ...this.cfg }));
   }
@@ -70,6 +72,14 @@ export class DispatchWorker {
       await this.notifier.jobMessage(JSON.parse(payload) as JobMessageEvent);
     } catch (err) {
       console.error(JSON.stringify({ evt: 'job_message_error', message: (err as Error).message }));
+    }
+  }
+
+  async onPackageEvent(payload: string) {
+    try {
+      await this.notifier.packageEvent(JSON.parse(payload) as PackageEvent);
+    } catch (err) {
+      console.error(JSON.stringify({ evt: 'package_event_error', message: (err as Error).message }));
     }
   }
 

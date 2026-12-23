@@ -5,6 +5,7 @@ import { jobStatus, PAY_STATUS_TEXT } from '@/lib/lang';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { PackageSection } from '@/components/PackageSection';
 import { api } from '@/lib/api';
 
 const ENDED = ['completed', 'paid', 'cancelled', 'expired'];
@@ -56,23 +57,24 @@ export default function JobDetail() {
   if (error) return <main><p style={{ color: '#c2410c' }}>{error}</p><Link href="/jobs">{t('Back to jobs')}</Link></main>;
   if (!job) return <main><p className="muted">{t('Loading…')}</p></main>;
 
+  const isPackage = job.kind === 'package';
   return (
     <main style={{ display: 'grid', gap: 16 }}>
       <header>
-        <h1><span className="brand" />{job.title}</h1>
+        <h1><span className="brand" />{isPackage ? t('Package delivery') : job.title}</h1>
         <Link href="/jobs" style={{ marginRight: 90 }}>{t('Back to jobs')}</Link>
       </header>
 
       <section style={card}>
         <div><span className="pill">{jobStatus(job.status)}</span> <span className="muted">{t('payment: {status}', { status: t(PAY_STATUS_TEXT[job.payment_status] ?? job.payment_status) })}</span></div>
-        <div>{job.service ?? t('Service')} · {job.delivery_mode === 'remote' ? t('Remote support') : t('On site')} · {formatPrice(job.price_cents, job.currency)} · {job.market ?? ''}</div>
+        <div>{isPackage ? t('Package') : job.service ?? t('Service')} · {isPackage ? '' : `${job.delivery_mode === 'remote' ? t('Remote support') : t('On site')} · `}{formatPrice(job.price_cents, job.currency)} · {job.market ?? ''}</div>
         {job.address_text && <div className="muted">{job.address_text}</div>}
         {job.description && <div>“{job.description}”</div>}
         {job.ai_summary && <div className="muted">{t('AI summary: {summary}', { summary: job.ai_summary })}</div>}
         {job.cancel_reason && <div className="muted">{t('Cancelled by {name}: {reason}', { name: job.cancelled_by_name ?? t('someone'), reason: job.cancel_reason })}</div>}
         {job.review && <div>{t('Rating:')} {'★'.repeat(job.review.rating)}{job.review.comment ? ` “${job.review.comment}”` : ''}</div>}
         <div className="muted" style={{ fontSize: 12 }}>{t('Job id {id}', { id: job.id })}</div>
-        {!ENDED.includes(job.status) && (
+        {!isPackage && !ENDED.includes(job.status) && (
           <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
             {job.status === 'pending_completion' && (
               <button disabled={busy} onClick={() => confirm(t('Confirm the job is done on behalf of the customer? Their card will be charged.')) && act(() => api.jobs.setStatus(id, 'completed'))}>
@@ -83,6 +85,8 @@ export default function JobDetail() {
           </div>
         )}
       </section>
+
+      {isPackage && <PackageSection id={id} onChange={() => void load()} />}
 
       <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
         <section style={card}>

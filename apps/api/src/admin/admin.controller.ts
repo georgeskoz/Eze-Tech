@@ -33,7 +33,7 @@ export class AdminController {
     const { view, status, q } = parse(JobsQuery, query);
     const like = q ? `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
     return this.sql`
-      select j.id, j.title, j.status, j.delivery_mode, j.match_mode, j.price_cents, j.currency, j.payment_status,
+      select j.id, j.kind, j.title, j.status, j.delivery_mode, j.match_mode, j.price_cents, j.currency, j.payment_status,
              j.created_at, j.updated_at, j.offer_attempts, j.address_text,
              m.name as market, c.full_name as customer_name, t.full_name as technician_name,
              (j.status = 'searching' and j.updated_at < now() - interval '10 minutes') as stuck,
@@ -59,7 +59,7 @@ export class AdminController {
   @Get('jobs/:id')
   async job(@Param('id', ParseUUIDPipe) id: string) {
     const [job] = await this.sql`
-      select j.id, j.title, j.description, j.ai_summary, j.status, j.delivery_mode, j.match_mode, j.price_cents, j.currency,
+      select j.id, j.kind, j.title, j.description, j.ai_summary, j.status, j.delivery_mode, j.match_mode, j.price_cents, j.currency,
              j.payment_status, j.address_text, j.cancel_reason, j.created_at, j.updated_at, j.offer_attempts,
              m.name as market, s.name as service,
              json_build_object('id', c.id, 'name', c.full_name, 'email', c.email, 'phone', c.phone) as customer,

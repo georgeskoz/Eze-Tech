@@ -60,6 +60,7 @@ export function usePushTaps(signedIn: boolean) {
       const jobId = typeof data?.jobId === 'string' ? data.jobId : null;
       if (!jobId) return;
       if (data?.type === 'chat') router.push({ pathname: '/chat/[id]', params: { id: jobId } });
+      else if (data?.type === 'package') router.push({ pathname: '/package/[id]', params: { id: jobId } });
       else router.push('/');
     };
     const last = Notifications.getLastNotificationResponse();
