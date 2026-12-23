@@ -65,6 +65,9 @@ export function taxLines(priceCents: number, taxes: Catalog['taxes'] | undefined
   return { lines, total: priceCents + lines.reduce((s, x) => s + x.cents, 0) };
 }
 
+/** "Computers › Windows install", under the title of each step. */
+export const trail = (b: Booking) => [b.category?.name, b.service?.name].filter(Boolean).join(' › ');
+
 /** Text the technician reads: what the customer ticked, what they typed. */
 export function describe(b: Booking): string | undefined {
   const picked = b.issues.filter((i) => b.issueIds.includes(i.id)).map((i) => i.name);

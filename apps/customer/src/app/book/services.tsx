@@ -1,8 +1,8 @@
 import { formatPrice, t } from '@eze/client';
-import { router, Stack } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { booking, useBooking } from '@/lib/booking';
-import { Body, Button, Choice, Page, Steps, Title } from '@/lib/ui';
+import { Body, Button, Choice, Page, StepCard, TopBar } from '@/lib/ui';
 
 /** Step 1: which service, each with its flat price (like "Reinstall Windows · $99"). */
 export default function Services() {
@@ -18,10 +18,8 @@ export default function Services() {
   }
 
   return (
-    <Page header footer={<Button label={t('Next')} icon="arrow-forward" disabled={!service} onPress={next} />}>
-      <Stack.Screen options={{ title: category?.name ?? t('Choose a service') }} />
-      <Steps current={0} total={5} label={t('Step {n} of {total}', { n: 1, total: 5 })} />
-      <Title>{t('Choose a service')}</Title>
+    <Page top={<TopBar title={t('Choose a service')} subtitle={category?.name} />} footer={<Button label={t('Continue')} disabled={!service} onPress={next} />}>
+      <StepCard step={1} tags={[category?.name]} />
       <Body muted>{t('Flat price, however long it takes. Sales tax is added at checkout.')}</Body>
       {services.map((s) => (
         <Choice

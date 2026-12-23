@@ -6,6 +6,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { initLang, useLang, useSyncLangToAccount } from '@/lib/i18n';
 import { usePushTaps } from '@/lib/push';
 import { useReportDevice } from '@/lib/reportDevice';
+import { UI } from '@/lib/ui';
 import { useSession } from '@/lib/useSession';
 
 export default function RootLayout() {
@@ -33,8 +34,11 @@ export default function RootLayout() {
     <>
       <StatusBar style="dark" />
       {/* Changing the language rebuilds the screens so every label switches at once. */}
-      <Stack key={lang} screenOptions={{ headerTintColor: BRAND.ink, headerStyle: { backgroundColor: BRAND.background }, headerShadowVisible: false }}>
+      <Stack key={lang} screenOptions={{ headerTintColor: BRAND.ink, headerStyle: { backgroundColor: UI.background }, headerShadowVisible: false }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: t('Home') }} />
+        <Stack.Screen name="book" options={{ headerShown: false }} />
+        <Stack.Screen name="job/[id]/index" options={{ headerShown: false }} />
+        <Stack.Screen name="job/[id]/tech/[techId]" options={{ headerShown: false }} />
         <Stack.Screen name="welcome" options={{ headerShown: false }} />
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         <Stack.Screen name="sign-up" options={{ headerShown: false, gestureEnabled: false }} />

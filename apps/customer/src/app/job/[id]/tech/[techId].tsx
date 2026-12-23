@@ -1,10 +1,10 @@
 import type { TechnicianPublicProfile } from '@eze/client';
 import { i18n, t } from '@eze/client';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Text, View } from 'react-native';
 import { api } from '@/lib/supabase';
-import { Avatar, Badge, Body, Button, Card, Icon, Page, Stars, Subtitle, UI } from '@/lib/ui';
+import { Avatar, Badge, Body, Button, Card, Page, Stars, TopBar, UI } from '@/lib/ui';
 
 /** A technician's profile before hiring: intro, rating, jobs done, skills and recent reviews (the old "Technician Profile"). */
 export default function TechnicianProfileScreen() {
@@ -29,57 +29,61 @@ export default function TechnicianProfileScreen() {
     }
   }
 
-  if (error) return <Page header><Body muted>{error}</Body></Page>;
-  if (!p) return <Page header><ActivityIndicator color={UI.green} /></Page>;
+  if (error) return <Page top={<TopBar title={t('About your tech')} />}><Body muted>{error}</Body></Page>;
+  if (!p) return <Page top={<TopBar title={t('About your tech')} />}><ActivityIndicator color={UI.green} /></Page>;
   const since = new Date(p.member_since).toLocaleDateString(i18n.get() === 'fr' ? 'fr-CA' : 'en-CA', { month: 'long', year: 'numeric' });
   const canHire = p.etaMinutes !== undefined;
 
+  const first = p.name?.trim().split(/\s+/)[0];
+  const arrival = p.etaMinutes == null ? null : p.distanceKm == null ? t('Remote support') : t('{n} min away', { n: p.etaMinutes });
+
   return (
-    <Page header footer={canHire ? <Button label={t('Hire {name}', { name: p.name ?? t('this technician') })} variant="green" icon="flash-outline" busy={busy} onPress={hire} /> : undefined}>
-      <Stack.Screen options={{ title: p.name ?? t('Technician') }} />
-      <View style={{ alignItems: 'center', gap: 8 }}>
-        <Avatar name={p.name} uri={p.avatar_url} size={88} />
-        <Text style={{ fontSize: 24, fontWeight: '800', color: UI.ink }}>{p.name ?? t('Technician')}</Text>
-        <Stars avg={p.rating_avg} count={p.rating_count} />
-        {p.matchScore != null && <Badge label={t('{n}% match', { n: p.matchScore })} tone="green" />}
-      </View>
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Card style={{ flex: 1, alignItems: 'center' }}>
-          <Icon name="briefcase-outline" color={UI.greenDark} />
-          <Text style={{ fontSize: 20, fontWeight: '800' }}>{p.jobs_completed}</Text>
-          <Body muted>{t('jobs done')}</Body>
-        </Card>
-        {p.etaMinutes != null && (
-          <Card style={{ flex: 1, alignItems: 'center' }}>
-            <Icon name="time-outline" color={UI.greenDark} />
-            <Text style={{ fontSize: 20, fontWeight: '800' }}>{p.distanceKm == null ? t('Remote') : t('{n} min', { n: p.etaMinutes })}</Text>
-            <Body muted>{p.distanceKm == null ? t('connects online') : `${p.distanceKm} km`}</Body>
-          </Card>
-        )}
-      </View>
-      <Body muted center>{t('On Eze Tech since {date}', { date: since })}</Body>
-      {p.bio ? (
-        <>
-          <Subtitle>{t('About')}</Subtitle>
-          <Body>{p.bio}</Body>
-        </>
-      ) : null}
-      {p.skills.length > 0 && (
-        <>
-          <Subtitle>{t('Skills')}</Subtitle>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {p.skills.map((s) => <Badge key={s.name} label={s.name} tone={s.proficiency >= 4 ? 'green' : 'muted'} />)}
+    <Page
+      top={<TopBar title={t('About your tech')} subtitle={arrival ?? undefined} />}
+      footer={canHire ? <Button label={t('Hire {name}', { name: first ?? t('this technician') })} busy={busy} onPress={hire} /> : undefined}
+    >
+      <Card>
+        <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
+          <Avatar name={p.name} uri={p.avatar_url} size={78} soft />
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={{ fontSize: 22, fontWeight: '800', color: UI.ink }}>{p.name ?? t('Technician')}</Text>
+            <Stars avg={p.rating_avg} count={p.rating_count} />
+            <Text style={{ color: UI.muted, fontSize: 15 }}>
+              {t('{n} jobs done', { n: p.jobs_completed })}{p.distanceKm != null ? ` · ${p.distanceKm} km` : ''}
+            </Text>
           </View>
-        </>
-      )}
-      <Subtitle>{t('Reviews')}</Subtitle>
-      {p.reviews.length === 0 && <Body muted>{t('No reviews yet.')}</Body>}
-      {p.reviews.map((r, i) => (
-        <Card key={i}>
-          <Stars avg={r.rating} />
-          {r.comment ? <Body>{r.comment}</Body> : null}
+        </View>
+        {/* Every approved technician passed both checks: approval is refused without them. */}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Badge label={t('ID checked')} tone="green" />
+          <Badge label={t('Background checked')} tone="green" />
+          {p.matchScore != null && <Badge label={t('{n}% match', { n: p.matchScore })} />}
+        </View>
+        {p.bio ? <Body>{p.bio}</Body> : null}
+        <Text style={{ color: UI.muted, fontSize: 14 }}>{t('On Eze Tech since {date}', { date: since })}</Text>
+      </Card>
+      {p.skills.length > 0 && (
+        <Card>
+          <Text style={{ fontSize: 17, fontWeight: '800', color: UI.ink }}>{t('Skills')}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {p.skills.map((s) => (
+              <View key={s.name} style={{ backgroundColor: UI.background, borderRadius: 10, paddingVertical: 7, paddingHorizontal: 11 }}>
+                <Text style={{ fontSize: 14, fontWeight: '700', color: UI.ink }}>{s.name}{s.proficiency >= 4 ? ` · ${t('Expert')}` : ''}</Text>
+              </View>
+            ))}
+          </View>
         </Card>
-      ))}
+      )}
+      <Card>
+        <Text style={{ fontSize: 17, fontWeight: '800', color: UI.ink }}>{t('Reviews')}</Text>
+        {p.reviews.length === 0 && <Body muted>{t('No reviews yet.')}</Body>}
+        {p.reviews.map((r, i) => (
+          <View key={i} style={{ backgroundColor: UI.background, borderRadius: 14, padding: 14, gap: 6 }}>
+            <Stars avg={r.rating} />
+            {r.comment ? <Body>{r.comment}</Body> : null}
+          </View>
+        ))}
+      </Card>
     </Page>
   );
 }

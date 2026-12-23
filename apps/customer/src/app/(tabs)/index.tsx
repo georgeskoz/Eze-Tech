@@ -111,7 +111,7 @@ export default function Home() {
         {categories.length > 0 ? (
           <>
             <Card>
-              <Steps current={0} total={5} label={t('Step {n} of {total}', { n: 1, total: 5 })} tag={t('Pick a category')} />
+              <Steps current={0} total={5} label={t('Step {n} of {total}', { n: 1, total: 5 })} tags={[t('Pick a category')]} />
             </Card>
             <SectionLabel>{t('Categories')}</SectionLabel>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
