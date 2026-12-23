@@ -2,7 +2,7 @@ import { t } from '@eze/client';
 import { Tabs } from 'expo-router';
 import { Icon, UI } from '@/lib/ui';
 
-/** Bottom tabs: Home (book help), My jobs (requests and receipts), Account. */
+/** Bottom tabs: Home (book help), My jobs (requests and receipts), Ask Eze (AI quick tips), Account. */
 export default function TabsLayout() {
   return (
     <Tabs
@@ -17,6 +17,7 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="index" options={{ title: t('Home'), headerShown: false, tabBarIcon: ({ color }) => <Icon name="home-outline" color={String(color)} /> }} />
       <Tabs.Screen name="jobs" options={{ title: t('My jobs'), tabBarIcon: ({ color }) => <Icon name="receipt-outline" color={String(color)} /> }} />
+      <Tabs.Screen name="ask" options={{ title: t('Ask Eze'), tabBarIcon: ({ color }) => <Icon name="sparkles-outline" color={String(color)} /> }} />
       <Tabs.Screen name="account" options={{ title: t('Account'), tabBarIcon: ({ color }) => <Icon name="person-circle-outline" color={String(color)} /> }} />
     </Tabs>
   );
