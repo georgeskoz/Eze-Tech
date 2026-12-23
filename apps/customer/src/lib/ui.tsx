@@ -45,6 +45,9 @@ export function Icon({ name, size = 22, color = UI.ink }: { name: IconName; size
   return <Ionicons name={name} size={size} color={color} />;
 }
 
+/** Saved places called Home or Office get their own icon. */
+export const placeIcon = (label: string | null): IconName => (/home|maison|domicile/i.test(label ?? '') ? 'home-outline' : /office|work|bureau|travail/i.test(label ?? '') ? 'business-outline' : 'bookmark-outline');
+
 /** Simple padded screen (used by older screens). */
 export function Screen({ children }: { children: ReactNode }) {
   return <View style={styles.screen}>{children}</View>;
@@ -338,21 +341,54 @@ export function Choice({ label, detail, right, selected, onPress, multi, icon }:
 }
 
 /** Top of a step: round back button, title and a grey line under it ("Computers › Desktop"). */
-export function TopBar({ title, subtitle, onBack }: { title: string; subtitle?: string; onBack?: () => void }) {
+export function TopBar({ title, subtitle, onBack, back = true, middle }: { title: string; subtitle?: string; onBack?: () => void; /** false on the main tabs, which have nowhere to go back to. */ back?: boolean; /** Shown between the button and the title, e.g. a photo. */ middle?: ReactNode }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 22, paddingTop: 10, paddingBottom: 12 }}>
-      <Pressable
+      {back ? <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('Back')}
         onPress={onBack ?? (() => (router.canGoBack() ? router.back() : router.replace('/')))}
         style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, borderWidth: 1, borderColor: UI.line, backgroundColor: UI.surface, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}
       >
         <Icon name="chevron-back" size={22} />
-      </Pressable>
+      </Pressable> : null}
+      {middle}
       <View style={{ flex: 1, gap: 2 }}>
         <Text accessibilityRole="header" numberOfLines={2} style={{ fontSize: 22, fontWeight: '800', color: UI.ink }}>{title}</Text>
         {subtitle ? <Text numberOfLines={1} style={{ fontSize: 15, color: UI.muted }}>{subtitle}</Text> : null}
       </View>
+    </View>
+  );
+}
+
+/** Small grey box: "Distance / 3.2 km". */
+export function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={{ flex: 1, backgroundColor: UI.background, borderRadius: 14, paddingVertical: 8, paddingHorizontal: 12 }}>
+      <Text style={{ fontSize: 13, fontWeight: '600', color: UI.muted }}>{label}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 15, fontWeight: '800', color: UI.ink }}>{value}</Text>
+    </View>
+  );
+}
+
+/** Two or three views side by side ("Active | History | Receipts"). */
+export function Segments<T extends string>({ value, options, onChange }: { value: T; options: { value: T; text: string }[]; onChange: (v: T) => void }) {
+  return (
+    <View accessibilityRole="tablist" style={{ flexDirection: 'row', padding: 4, borderRadius: 18, backgroundColor: UI.line }}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            onPress={() => onChange(o.value)}
+            style={{ flex: 1, minHeight: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? UI.surface : 'transparent' }}
+          >
+            <Text style={{ fontSize: 15, fontWeight: '700', color: on ? UI.ink : UI.muted }}>{o.text}</Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -440,5 +476,5 @@ const styles = StyleSheet.create({
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 9, paddingHorizontal: 14, borderRadius: 99, borderWidth: 1, borderColor: UI.line, backgroundColor: UI.surface },
   choice: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14, borderWidth: 1.5, borderColor: UI.line, backgroundColor: UI.surface },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, paddingHorizontal: 14, backgroundColor: UI.surface },
-  rowIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: UI.greenSoft, alignItems: 'center', justifyContent: 'center' },
+  rowIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: UI.mint, alignItems: 'center', justifyContent: 'center' },
 });

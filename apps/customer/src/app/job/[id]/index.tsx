@@ -1,5 +1,5 @@
 import type { Candidate, Job, PaymentSummary, Tracking } from '@eze/client';
-import { COMPLETION_OUTCOMES, formatPrice, t } from '@eze/client';
+import { COMPLETION_OUTCOMES, formatPrice, locale, t } from '@eze/client';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, Pressable, Text, View } from 'react-native';
@@ -8,7 +8,7 @@ import { RateTechnician } from '@/lib/RateTechnician';
 import { ReportProblem } from '@/lib/ReportProblem';
 import { TechnicianCard } from '@/lib/TechnicianCard';
 import { api, supabase } from '@/lib/supabase';
-import { Avatar, Badge, Body, Button, Card, Hero, Icon, Page, Stars, TopBar, UI } from '@/lib/ui';
+import { Avatar, Badge, Body, Button, Card, Hero, Icon, MoneyRow, Page, SectionLabel, Stars, Stat, TopBar, UI } from '@/lib/ui';
 
 const STATUS_TEXT: Record<string, string> = {
   searching: 'Looking for a technician',
@@ -54,16 +54,6 @@ function Pulse() {
     return () => loop.stop();
   }, [v]);
   return <Animated.View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: UI.green, opacity: v, transform: [{ scale: v }] }} />;
-}
-
-/** Small grey box: "Distance / 3.2 km". */
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={{ flex: 1, backgroundColor: UI.background, borderRadius: 14, paddingVertical: 8, paddingHorizontal: 12 }}>
-      <Text style={{ fontSize: 13, fontWeight: '600', color: UI.muted }}>{label}</Text>
-      <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 15, fontWeight: '800', color: UI.ink }}>{value}</Text>
-    </View>
-  );
 }
 
 /** The auto-match picture: a green core with a soft ring that breathes while technicians are being asked. */
@@ -200,8 +190,8 @@ export default function JobScreen() {
     <Page
       top={
         <TopBar
-          title={picking ? t('Pick a technician') : job.title}
-          subtitle={picking ? (candidates.length ? t('{n} available', { n: candidates.length }) : t('Looking for technicians near you…')) : job.delivery_mode === 'remote' ? t('Remote support') : t('On-site visit')}
+          title={picking ? t('Pick a technician') : matching ? t('Your request') : t('Job details')}
+          subtitle={picking ? (candidates.length ? t('{n} available', { n: candidates.length }) : t('Looking for technicians near you…')) : job.title}
         />
       }
     >
@@ -213,7 +203,7 @@ export default function JobScreen() {
         </View>
       ) : picking ? null : <Hero
         icon={STATUS_ICON[job.status] ?? 'information-circle-outline'}
-        tone={done ? 'green' : 'yellow'}
+        tone={done || ['accepted', 'en_route', 'arrived', 'in_progress'].includes(job.status) ? 'green' : 'yellow'}
         title={STATUS_TEXT[job.status] ? t(STATUS_TEXT[job.status]!) : job.status}
         subtitle={`${job.delivery_mode === 'remote' ? t('Remote support') : t('On-site visit')} · ${t('{price} flat price, paid by card in the app', { price: formatPrice(job.price_cents, job.currency) })}`}
       />}
@@ -259,9 +249,20 @@ export default function JobScreen() {
         </>
       )}
       <TechnicianCard job={job} tracking={tracking} />
+      {!searching && (
+        <Card>
+          <Text style={{ fontSize: 18, fontWeight: '800', color: UI.ink }}>{job.title}</Text>
+          {job.description ? <Body muted>{job.description}</Body> : null}
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Stat label={t('Date')} value={new Date(job.created_at).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })} />
+            <Stat label={t('Booked at')} value={new Date(job.created_at).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })} />
+            <Stat label={t('Price')} value={formatPrice(job.price_cents, job.currency)} />
+          </View>
+        </Card>
+      )}
       {job.completion_outcome && (
         <Card tone="green">
-          <Text style={{ fontWeight: '700', color: UI.muted }}>{t("Technician's report")}</Text>
+          <SectionLabel>{t("Technician's report")}</SectionLabel>
           <Text style={{ fontSize: 17, fontWeight: '800', color: UI.ink }}>{t(COMPLETION_OUTCOMES.find((o) => o.value === job.completion_outcome)?.label ?? job.completion_outcome)}</Text>
           {job.completion_notes ? <Body>{job.completion_notes}</Body> : null}
         </Card>
@@ -285,10 +286,14 @@ export default function JobScreen() {
       )}
       {job.has_review && <Body muted center>{t('Thanks for your rating!')}</Body>}
       {done && (
-        <>
-          <Button label={t('Email or share invoice')} icon="share-outline" onPress={() => shareInvoice(id).catch((e) => Alert.alert(t('Invoice'), e.message))} />
+        <Card>
+          <Text style={{ fontSize: 17, fontWeight: '800', color: UI.ink }}>{t('Receipt')}</Text>
+          {payment?.status === 'captured' && payment.total_cents != null && (
+            <MoneyRow label={t('Total paid')} amount={formatPrice(payment.total_cents, payment.currency ?? job.currency)} bold />
+          )}
+          <Button label={t('Email or share invoice')} variant="secondary" icon="share-outline" onPress={() => shareInvoice(id).catch((e) => Alert.alert(t('Invoice'), e.message))} />
           <Button label={t('Print invoice')} variant="secondary" icon="print-outline" onPress={() => printInvoice(id).catch((e) => Alert.alert(t('Invoice'), e.message))} />
-        </>
+        </Card>
       )}
       {job.assigned_technician_id && ['completed', 'paid', 'cancelled'].includes(job.status) && <ReportProblem jobId={id} currency={job.currency} />}
       {['draft', 'searching', 'offered', 'accepted', 'en_route', 'arrived'].includes(job.status) && (

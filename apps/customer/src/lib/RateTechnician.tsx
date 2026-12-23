@@ -1,8 +1,8 @@
-import { BRAND, t } from '@eze/client';
+import { t } from '@eze/client';
 import { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { api } from '@/lib/supabase';
-import { Body, Button, Field } from '@/lib/ui';
+import { Button, Card, Field, Icon, UI } from '@/lib/ui';
 
 /** One rating per job, 1 to 5 stars with an optional comment. */
 export function RateTechnician({ jobId, name, onDone }: { jobId: string; name: string | null; onDone: () => void }) {
@@ -23,12 +23,12 @@ export function RateTechnician({ jobId, name, onDone }: { jobId: string; name: s
   }
 
   return (
-    <View style={{ gap: 10 }}>
-      <Body>{t('How did {name} do?', { name: name ?? t('your technician') })}</Body>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
+    <Card style={{ alignItems: 'stretch' }}>
+      <Text style={{ fontSize: 18, fontWeight: '800', textAlign: 'center', color: UI.ink }}>{t('How did {name} do?', { name: name ?? t('your technician') })}</Text>
+      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 8 }}>
         {[1, 2, 3, 4, 5].map((n) => (
           <Pressable key={n} onPress={() => setStars(n)} accessibilityRole="button" accessibilityLabel={n > 1 ? t('{n} stars', { n }) : t('1 star')} hitSlop={6}>
-            <Text style={{ fontSize: 36, color: n <= stars ? BRAND.yellow : '#D0D0CA' }}>★</Text>
+            <Icon name={n <= stars ? 'star' : 'star-outline'} size={38} color={n <= stars ? '#E0A800' : '#B4C2B8'} />
           </Pressable>
         ))}
       </View>
@@ -38,6 +38,6 @@ export function RateTechnician({ jobId, name, onDone }: { jobId: string; name: s
           <Button label={t('Send rating')} busy={busy} onPress={submit} />
         </>
       )}
-    </View>
+    </Card>
   );
 }

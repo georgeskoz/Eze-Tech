@@ -5,10 +5,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Switch, Text, View } from 'react-native';
 import { booking, trail, useBooking } from '@/lib/booking';
 import { api } from '@/lib/supabase';
-import { Body, Button, Card, Chip, Choice, Field, Icon, type IconName, Page, SectionLabel, StepCard, TopBar, UI } from '@/lib/ui';
-
-/** Saved places called Home or Office get their own icon. */
-const placeIcon = (label: string | null): IconName => (/home|maison|domicile/i.test(label ?? '') ? 'home-outline' : /office|work|bureau|travail/i.test(label ?? '') ? 'business-outline' : 'bookmark-outline');
+import { Body, Button, Card, Chip, Choice, Field, Icon, Page, placeIcon, SectionLabel, StepCard, TopBar, UI } from '@/lib/ui';
 
 /** Step 4: on site or remote, the address (here, a saved one, or typed), notes for the technician, and for whom. */
 export default function Details() {

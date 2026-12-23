@@ -39,6 +39,9 @@ export default function RootLayout() {
         <Stack.Screen name="book" options={{ headerShown: false }} />
         <Stack.Screen name="job/[id]/index" options={{ headerShown: false }} />
         <Stack.Screen name="job/[id]/tech/[techId]" options={{ headerShown: false }} />
+        <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="business" options={{ headerShown: false }} />
+        <Stack.Screen name="contact" options={{ headerShown: false }} />
         <Stack.Screen name="welcome" options={{ headerShown: false }} />
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         <Stack.Screen name="sign-up" options={{ headerShown: false, gestureEnabled: false }} />
