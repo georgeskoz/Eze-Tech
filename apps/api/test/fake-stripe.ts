@@ -7,6 +7,8 @@ export class FakeStripe implements PaymentGateway {
   intents = new Map<string, { id: string; status: string; amount: number }>();
   accountReady = false;
   private n = 0;
+  /** Test files share one database, so each needs its own Stripe ids. */
+  constructor(private readonly prefix = '') {}
   private log(op: string, args: unknown) {
     this.calls.push({ op, args });
   }
@@ -22,7 +24,7 @@ export class FakeStripe implements PaymentGateway {
   }
   async createHold(input: { amount: number; jobId: string; idempotencyKey: string }) {
     this.log('createHold', input);
-    const id = `pi_${++this.n}`;
+    const id = `pi_${this.prefix}${++this.n}`;
     this.intents.set(id, { id, status: 'requires_payment_method', amount: input.amount });
     return { id, clientSecret: `${id}_secret`, status: 'requires_payment_method' };
   }
@@ -34,7 +36,7 @@ export class FakeStripe implements PaymentGateway {
     return { id, status: i.status, amountCapturable: i.status === 'requires_capture' ? i.amount : 0, chargeId: null, clientSecret: `${id}_secret` };
   }
   async cardFingerprint(id: string) {
-    return `fp_card_${id === 'pi_1' ? 'a' : 'b'}`;
+    return `fp_card_${this.prefix}${id === 'pi_1' ? 'a' : 'b'}`;
   }
   async capture(id: string, idempotencyKey: string, amount?: number) {
     this.log('capture', { id, idempotencyKey, ...(amount === undefined ? {} : { amount }) });

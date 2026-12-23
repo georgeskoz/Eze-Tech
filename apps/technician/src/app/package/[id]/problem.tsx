@@ -33,7 +33,7 @@ export default function PackageProblem() {
       if (refuse) await api.courier.refuse(id, reason as PackageRefuseReason, text);
       else await api.courier.fail(id, { reason: reason as PackageFailReason, note: text, photoPath: photo?.path });
       if (refuse) router.dismissTo('/');
-      else router.back();
+      else router.dismissTo({ pathname: '/package/[id]', params: { id } });
     } catch (e) {
       Alert.alert(t('Could not update the job'), (e as Error).message);
     } finally {
@@ -45,13 +45,16 @@ export default function PackageProblem() {
     <Page
       header
       footer={
-        <Button
-          label={refuse ? t('Refuse the package') : t('Bring it back')}
-          variant="danger"
-          disabled={!reason || waiting || (reason === 'other' && note.trim().length < 3)}
-          busy={busy}
-          onPress={() => void send()}
-        />
+        <>
+          {waiting ? <Card tone="yellow"><Body>{t('Please wait until {time} before leaving. Call and message them in the meantime.', { time: new Date(p!.waitUntil!).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }) })}</Body></Card> : null}
+          <Button
+            label={refuse ? t('Refuse the package') : t('Bring it back')}
+            variant="danger"
+            disabled={!reason || waiting || (reason === 'other' && note.trim().length < 3)}
+            busy={busy}
+            onPress={() => void send()}
+          />
+        </>
       }
     >
       <Stack.Screen options={{ title: refuse ? t("I can't take this package") : t("I can't deliver it") }} />
@@ -63,7 +66,6 @@ export default function PackageProblem() {
       {(refuse ? PACKAGE_REFUSE_REASONS : PACKAGE_FAIL_REASONS)
         .filter((k) => refuse || k !== 'nobody_there' || p?.dropoff.method !== 'leave')
         .map((k) => <Choice key={k} label={label(k)} selected={reason === k} onPress={() => setReason(k)} />)}
-      {waiting ? <Card tone="yellow"><Body>{t('Please wait until {time} before leaving. Call and message them in the meantime.', { time: new Date(p!.waitUntil!).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }) })}</Body></Card> : null}
       <Field label={reason === 'other' ? t('Please say why') : t('Anything Eze Tech should know (optional)')} value={note} onChangeText={setNote} maxLength={300} multiline />
       {!refuse ? (
         <>

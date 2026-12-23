@@ -69,7 +69,7 @@ export function trackPage(p: TrackInfo, lang: Lang): string {
     const eta = p.stage === 'on_the_way' && p.etaMinutes != null ? l(`About ${p.etaMinutes} min away`, `À environ ${p.etaMinutes} min`) : expected;
     const how = p.direction !== 'sending' ? '' : p.method === 'curb' ? l('Please meet the courier outside.', "Veuillez rejoindre le livreur à l'extérieur.")
       : p.method === 'door' ? l('The courier will come to the door.', 'Le livreur viendra à la porte.') : l('The courier will leave it at the door and take a photo.', 'Le livreur le laissera à la porte et prendra une photo.');
-    cards.push(`<div class="c"><b>${esc(eta)}</b>${how ? `<p class="m">${esc(how)}</p>` : ''}${p.courierName ? `<p>${l('Courier', 'Livreur')} : ${esc(p.courierName)}${p.vehicle ? ` · ${esc(p.vehicle)}` : ''}</p>` : ''}</div>`);
+    cards.push(`<div class="c"><b>${esc(eta)}</b>${how ? `<p class="m">${esc(how)}</p>` : ''}${p.courierName ? `<p>${l('Courier:', 'Livreur :')} ${esc(p.courierName)}${p.vehicle ? ` · ${esc(p.vehicle)}` : ''}</p>` : ''}</div>`);
   }
   if (p.stage !== 'cancelled' && p.stage !== 'expired') {
     const done = DONE_STEPS[p.stage] ?? 1;

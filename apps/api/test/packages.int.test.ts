@@ -15,10 +15,10 @@ import { FakeStripe } from './fake-stripe.js';
 const url = process.env.TEST_DATABASE_URL;
 const SECRET = 'test-secret-at-least-32-characters-long!!';
 const ids = {
-  customer: '00000000-0000-4000-8000-0000000000d1',
-  other: '00000000-0000-4000-8000-0000000000d2',
-  courier: '00000000-0000-4000-8000-0000000000d3',
-  admin: '00000000-0000-4000-8000-0000000000d4',
+  customer: '00000000-0000-4000-8000-0000000f0001',
+  other: '00000000-0000-4000-8000-0000000f0002',
+  courier: '00000000-0000-4000-8000-0000000f0003',
+  admin: '00000000-0000-4000-8000-0000000f0004',
 };
 const token = (sub: string) =>
   new SignJWT({ role: 'authenticated' }).setProtectedHeader({ alg: 'HS256' }).setSubject(sub).setAudience('authenticated')
@@ -31,7 +31,7 @@ const DROPOFF = { lat: 46.8339, lng: -71.258, countryCode: 'CA', regionCode: 'QC
 describe.skipIf(!url)('Packages', () => {
   let app: INestApplication;
   let sql: import('@eze/db').Sql;
-  const stripe = new FakeStripe();
+  const stripe = new FakeStripe('pkg');
   stripe.accountReady = true;
   type Who = keyof typeof ids;
   const auth = async (who: Who) => ({ Authorization: `Bearer ${await token(ids[who])}` });
@@ -192,11 +192,13 @@ describe.skipIf(!url)('Packages', () => {
     expect((await post('courier', `/packages/${id}/returned`, { photoPath: shot() })).status).toBe(409);
     expect((await post('courier', `/packages/${id}/fail`, { reason: 'nobody_there' })).body.message).toContain('wait');
     await sql`update package_deliveries set at_dropoff_at = now() - interval '6 minutes' where job_id = ${id}`;
-    expect((await post('courier', `/packages/${id}/fail`, { reason: 'nobody_there' })).body.stage).toBe('returning');
+    const back = (await post('courier', `/packages/${id}/fail`, { reason: 'nobody_there' })).body;
+    expect(back).toMatchObject({ stage: 'returning', payoutCents: Math.round((mine.deliveryCents + mine.returnFeeCents) * 0.7) });
     expect((await post('courier', `/packages/${id}/returned`, { photoPath: shot() })).body).toMatchObject({ stage: 'returned', outcome: 'returned' });
     const [inv] = await sql`select * from invoices where job_id = ${id}`;
     expect(inv).toMatchObject({ subtotal_cents: mine.deliveryCents + mine.returnFeeCents, tip_cents: 0 });
     expect(inv!.lines).toHaveLength(2);
+    expect(inv!.technician_payout_cents).toBe(back.payoutCents);
     // never more than what was held
     expect(inv!.total_cents).toBeLessThanOrEqual(hold.total);
     expect((stripe.ops('capture').at(-1)!.amount as number | undefined) ?? hold.total).toBe(inv!.total_cents);

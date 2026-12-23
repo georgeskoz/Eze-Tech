@@ -1,7 +1,7 @@
 'use client';
 import type { AdminJobDetail } from '@eze/client';
 import { formatPrice, locale, t } from '@eze/client';
-import { jobStatus, PAY_STATUS_TEXT } from '@/lib/lang';
+import { jobStatus, PACKAGE_STATUS_TEXT, PAY_STATUS_TEXT } from '@/lib/lang';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -58,6 +58,7 @@ export default function JobDetail() {
   if (!job) return <main><p className="muted">{t('Loading…')}</p></main>;
 
   const isPackage = job.kind === 'package';
+  const statusText = (x: string) => (isPackage && PACKAGE_STATUS_TEXT[x] ? t(PACKAGE_STATUS_TEXT[x]) : jobStatus(x));
   return (
     <main style={{ display: 'grid', gap: 16 }}>
       <header>
@@ -66,7 +67,7 @@ export default function JobDetail() {
       </header>
 
       <section style={card}>
-        <div><span className="pill">{jobStatus(job.status)}</span> <span className="muted">{t('payment: {status}', { status: t(PAY_STATUS_TEXT[job.payment_status] ?? job.payment_status) })}</span></div>
+        <div><span className="pill">{statusText(job.status)}</span> <span className="muted">{t('payment: {status}', { status: t(PAY_STATUS_TEXT[job.payment_status] ?? job.payment_status) })}</span></div>
         <div>{isPackage ? t('Package') : job.service ?? t('Service')} · {isPackage ? '' : `${job.delivery_mode === 'remote' ? t('Remote support') : t('On site')} · `}{formatPrice(job.price_cents, job.currency)} · {job.market ?? ''}</div>
         {job.address_text && <div className="muted">{job.address_text}</div>}
         {job.description && <div>“{job.description}”</div>}
@@ -95,7 +96,7 @@ export default function JobDetail() {
           <div className="muted">{[job.customer.phone, job.customer.email].filter(Boolean).join(' · ')}</div>
         </section>
         <section style={card}>
-          <strong>{t('Technician')}</strong>
+          <strong>{isPackage ? t('Courier') : t('Technician')}</strong>
           {job.technician ? (
             <>
               <div>{job.technician.name ?? t('No name')}</div>
@@ -109,13 +110,13 @@ export default function JobDetail() {
         <strong>{t('Timeline')}</strong>
         {job.history.map((h, i) => (
           <div key={i}>
-            <span className="muted">{new Date(h.created_at).toLocaleString(locale())}</span> · {h.from_status ? `${jobStatus(h.from_status)} → ` : ''}{jobStatus(h.to_status)}
+            <span className="muted">{new Date(h.created_at).toLocaleString(locale())}</span> · {h.from_status ? `${statusText(h.from_status)} → ` : ''}{statusText(h.to_status)}
             {h.actor ? <span className="muted"> {t('by {name}', { name: h.actor })}</span> : null}{h.note ? <span className="muted"> ({h.note})</span> : null}
           </div>
         ))}
         {job.offers.length > 0 && (
           <>
-            <strong style={{ marginTop: 8 }}>{t('Technicians rung')}</strong>
+            <strong style={{ marginTop: 8 }}>{isPackage ? t('Couriers rung') : t('Technicians rung')}</strong>
             {job.offers.map((o, i) => (
               <div key={i}>
                 <span className="muted">{new Date(o.created_at).toLocaleTimeString(locale())}</span> · {o.technician ?? t('Technician')} · {t(OFFER_STATUS_TEXT[o.status] ?? o.status)}

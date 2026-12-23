@@ -77,8 +77,9 @@ export default function Home() {
     };
   }, [loadOffer, loadJob]);
 
+  // Compare with the clock: on the first render of a new ring the countdown still reads 0.
   useEffect(() => {
-    if (offer && secondsLeft === 0) setOffer(null);
+    if (offer && secondsLeft === 0 && new Date(offer.expires_at).getTime() <= Date.now()) setOffer(null);
   }, [offer, secondsLeft]);
 
   async function startSharingLocation() {

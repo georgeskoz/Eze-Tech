@@ -86,7 +86,7 @@ export default function SendReview() {
       top={<TopBar title={t('Review and pay')} subtitle={t('Check it, then we find your courier')} />}
       footer={
         <>
-          <Body muted center>{t('{total} is held on your card now, and charged when the delivery is over.', { total: price(sum.held) })}</Body>
+          <Body muted center>{t('We hold {held} on your card now. You pay {total} once it is delivered.', { held: price(sum.held), total: price(sum.total) })}</Body>
           <Button label={t('Send it for {total}', { total: price(sum.total) })} busy={busy} disabled={!config} onPress={() => void order()} />
         </>
       }

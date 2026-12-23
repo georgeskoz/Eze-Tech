@@ -4,7 +4,7 @@ import { router, Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Switch, Text, View } from 'react-native';
 import { api } from '@/lib/supabase';
-import { Badge, Body, Button, Card, Choice, Hero, Icon, ListRow, Page, Subtitle, UI } from '@/lib/ui';
+import { Body, Button, Card, Choice, Hero, Icon, ListRow, Page, Subtitle, UI } from '@/lib/ui';
 
 const VEHICLE_TEXT: Record<string, string> = {
   car: 'Car: packages of every size',
@@ -56,7 +56,7 @@ export default function Deliveries() {
       ) : null}
       {waiting ? (
         <Card tone="yellow">
-          <Badge label={t('Waiting for approval')} tone="yellow" />
+          <Text style={{ fontSize: 17, fontWeight: '800', color: UI.ink }}>{t('Waiting for approval')}</Text>
           <Body>{t('We are checking your documents. We will tell you as soon as you can start.')}</Body>
           <Button label={t('Withdraw my request')} variant="ghost" busy={busy} onPress={() => void set(false)} />
         </Card>

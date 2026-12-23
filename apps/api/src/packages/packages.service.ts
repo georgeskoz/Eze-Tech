@@ -274,7 +274,10 @@ export class PackagesService {
     const [r] = await this.sql<PackageRow[]>`
       select j.id, j.customer_id, j.assigned_technician_id, j.status, j.payment_status, j.currency, j.price_cents, j.tip_cents, j.accepted_at,
              j.created_at, j.cancel_reason, j.cancelled_by, exists (select 1 from public.reviews v where v.job_id = j.id) as has_review,
-             round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int + j.tip_cents as payout_cents,
+             -- On the way back the courier earns the share of both trips, without the tip.
+             case when d.failed_at is not null and d.finished_at is null
+                  then round((d.delivery_cents + d.return_fee_cents) * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int
+                  else round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int + j.tip_cents end as payout_cents,
              d.*, d.weight_kg::float as weight_kg, d.distance_km::float as distance_km,
              extensions.st_y(d.pickup_location::extensions.geometry) as pickup_lat, extensions.st_x(d.pickup_location::extensions.geometry) as pickup_lng,
              extensions.st_y(d.dropoff_location::extensions.geometry) as dropoff_lat, extensions.st_x(d.dropoff_location::extensions.geometry) as dropoff_lng

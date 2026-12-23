@@ -1160,7 +1160,7 @@ export const FR: Record<string, string> = {
   "Please read and accept the package rules first.": "Veuillez d'abord lire et accepter les règles des colis.",
   "Something is missing. Please check each step.": "Il manque quelque chose. Vérifiez chaque étape.",
   "Check it, then we find your courier": "Vérifiez, puis nous trouvons votre livreur",
-  "{total} is held on your card now, and charged when the delivery is over.": "{total} est retenu sur votre carte maintenant, puis facturé une fois la livraison terminée.",
+  "We hold {held} on your card now. You pay {total} once it is delivered.": "Nous retenons {held} sur votre carte maintenant. Vous payez {total} une fois le colis livré.",
   "Send it for {total}": "Envoyer pour {total}",
   "Trip": "Trajet",
   "worth {amount}": "valeur de {amount}",
@@ -1424,4 +1424,8 @@ export const FR: Record<string, string> = {
   "QST": "TVQ",
   "HST": "TVH",
   "PST": "TVP",
+  "Go to the pickup": "Allez à la cueillette",
+  "Take it to the drop-off": "Apportez-le au point de livraison",
+  "Take it back to the pickup address": "Rapportez-le à l'adresse de cueillette",
+  "Couriers rung": "Livreurs appelés",
 };

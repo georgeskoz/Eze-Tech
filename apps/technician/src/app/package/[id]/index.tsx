@@ -1,6 +1,6 @@
 import type { CourierPackage, PackageEnd } from '@eze/client';
-import { DROPOFF_METHOD_INFO, formatPrice, locale, PACKAGE_CATEGORY_INFO, PACKAGE_FAIL_INFO, PACKAGE_PHOTO_INFO, PACKAGE_SIZE_INFO, PACKAGE_STAGE_INFO, PICKUP_METHOD_INFO, PROHIBITED_ITEMS, t } from '@eze/client';
-import type { DropoffMethod, PickupMethod } from '@eze/shared';
+import { DROPOFF_METHOD_INFO, formatPrice, locale, PACKAGE_CATEGORY_INFO, PACKAGE_FAIL_INFO, PACKAGE_PHOTO_INFO, PACKAGE_SIZE_INFO, PICKUP_METHOD_INFO, PROHIBITED_ITEMS, t } from '@eze/client';
+import type { DropoffMethod, PackageStage, PickupMethod } from '@eze/shared';
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Linking, Pressable, Text, View } from 'react-native';
@@ -9,6 +9,12 @@ import { type ProofPhoto, takePackagePhoto, usePhotoLinks, whereNow } from '@/li
 import { prettyPhone } from '@/lib/phone';
 import { api } from '@/lib/supabase';
 import { Badge, Body, Button, Card, Choice, Field, Icon, Page, Subtitle, UI } from '@/lib/ui';
+
+/** Where the courier is, in their own words. */
+const STEP_TEXT: Record<PackageStage, string> = {
+  draft: 'Package delivery', searching: 'Package delivery', accepted: 'Go to the pickup', to_pickup: 'Going to the pickup', at_pickup: 'At the pickup', on_the_way: 'Take it to the drop-off', at_dropoff: 'At the drop-off',
+  returning: 'Take it back to the pickup address', delivered: 'Delivered', returned: 'Returned', cancelled: 'Cancelled', expired: 'Cancelled',
+};
 
 /** Everything the courier does with one package, one step at a time: pickup, check, drive, hand over, or bring it back. */
 export default function DeliveryScreen() {
@@ -145,7 +151,7 @@ export default function DeliveryScreen() {
     <Page header>
       <Stack.Screen options={{ title: t('Delivery') }} />
       <Card tone={p.stage === 'cancelled' || p.stage === 'returning' ? 'yellow' : 'green'}>
-        <Text style={{ fontSize: 20, fontWeight: '800', color: UI.ink }}>{t(PACKAGE_STAGE_INFO[p.stage].label)}</Text>
+        <Text style={{ fontSize: 20, fontWeight: '800', color: UI.ink }}>{t(STEP_TEXT[p.stage])}</Text>
         {!over && p.stage !== 'returning' ? <Body>{t('Deliver by {time}', { time: time(p.deliverBy) })}</Body> : null}
         {p.stage === 'returning' && p.failReason ? <Body>{t(PACKAGE_FAIL_INFO[p.failReason].label)}</Body> : null}
         <Body>{t('You earn {amount}, paid through the app. Never accept cash.', { amount: formatPrice(p.payoutCents, p.currency) })}</Body>

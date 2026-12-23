@@ -93,7 +93,7 @@ export default function PackageScreen() {
             <View style={{ flexDirection: 'row', gap: 5 }}>
               {STEPS_TEXT.map((s, i) => <View key={s} style={{ flex: 1, height: 7, borderRadius: 4, backgroundColor: i < PROGRESS[p.stage] ? UI.forest : '#C5DDD0' }} />)}
             </View>
-            {moving && p.live && !late ? <Body muted>{t('Expected by {time}', { time: time(p.deliverBy) })}</Body> : null}
+            {moving && p.live && !late && p.stage !== 'returning' ? <Body muted>{t('Expected by {time}', { time: time(p.deliverBy) })}</Body> : null}
           </View>
         ) : null}
       </Card>
