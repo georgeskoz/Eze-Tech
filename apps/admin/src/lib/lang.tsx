@@ -1,6 +1,6 @@
 'use client';
 import { i18n, t, type Lang } from '@eze/client';
-import { type ReactNode, useEffect, useSyncExternalStore } from 'react';
+import { Fragment, type ReactNode, useEffect, useSyncExternalStore } from 'react';
 
 const KEY = 'eze.admin.lang';
 
@@ -14,7 +14,7 @@ export function setLang(lang: Lang) {
   i18n.set(lang);
 }
 
-/** Starts in the saved language, else the browser's; shows the EN/FR switch on every page. */
+/** Starts in the saved language, else the browser's. The EN/FR switch is in each page's header (LangSwitch). */
 export function LangRoot({ children }: { children: ReactNode }) {
   useEffect(() => {
     const saved = localStorage.getItem(KEY);
@@ -25,19 +25,7 @@ export function LangRoot({ children }: { children: ReactNode }) {
     document.documentElement.lang = lang === 'fr' ? 'fr-CA' : 'en-CA';
     document.title = t('Eze Tech Admin');
   }, [lang]);
-  return (
-    <div key={lang}>
-      <div style={{ position: 'fixed', top: 10, right: 12, display: 'flex', gap: 4, zIndex: 10 }} aria-label={t('Language')}>
-        {(['en', 'fr'] as const).map((l) => (
-          <button key={l} onClick={() => setLang(l)}
-            style={{ padding: '4px 10px', fontSize: 13, background: lang === l ? 'var(--yellow)' : '#fff', border: '1px solid #ddd' }}>
-            {l === 'en' ? 'EN' : 'FR'}
-          </button>
-        ))}
-      </div>
-      {children}
-    </div>
-  );
+  return <Fragment key={lang}>{children}</Fragment>;
 }
 
 /** Job statuses as people read them. */

@@ -1,9 +1,9 @@
 'use client';
 import type { AdminCustomerRow } from '@eze/client';
 import { locale, t } from '@eze/client';
-import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { downloadCsv, Icon, PageHead, Pill, Search } from '@/lib/ui';
 
 /** Customers with their job counts. Blocking stops the account from using the apps; it is recorded in the audit log. */
 export default function Customers() {
@@ -39,43 +39,53 @@ export default function Customers() {
     }
   }
 
+  const day = (d: string) => new Date(d).toLocaleDateString(locale(), { dateStyle: 'medium' });
+
+  function exportCsv() {
+    downloadCsv('eze-tech-customers', [
+      [t('Name'), t('Email'), t('Phone'), t('Joined'), t('Jobs'), t('Completed'), t('Cancelled'), t('Last job'), t('Blocked')],
+      ...(rows ?? []).map((c) => [c.full_name, c.email, c.phone, c.created_at.slice(0, 10), c.jobs, c.completed, c.cancelled, c.last_job_at?.slice(0, 10), c.is_blocked ? t('Yes') : t('No')]),
+    ]);
+  }
+
   return (
     <main>
-      <header>
-        <h1><span className="brand" />{t('Customers')}</h1>
-        <Link href="/" style={{ marginRight: 90 }}>{t('Back to dashboard')}</Link>
-      </header>
-      <div style={{ display: 'flex', marginBottom: 16 }}>
-        <input placeholder={t('Search name, email or phone')} value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
-      </div>
-      {error && <p style={{ color: '#c2410c' }}>{error}</p>}
-      <table>
-        <thead>
-          <tr><th>{t('Name')}</th><th>{t('Contact')}</th><th>{t('Joined')}</th><th>{t('Jobs')}</th><th>{t('Completed')}</th><th>{t('Cancelled')}</th><th>{t('Last job')}</th><th></th></tr>
-        </thead>
-        <tbody>
-          {rows?.map((c) => (
-            <tr key={c.id}>
-              <td>
-                {c.full_name ?? <span className="muted">{t('No name')}</span>}{' '}
-                {c.is_blocked && <span className="pill" style={{ background: '#fdecec', color: '#c2410c' }}>{t('blocked')}</span>}
-              </td>
-              <td className="muted">{[c.email, c.phone].filter(Boolean).join(' · ')}</td>
-              <td>{new Date(c.created_at).toLocaleDateString(locale())}</td>
-              <td>{c.jobs}</td>
-              <td>{c.completed}</td>
-              <td>{c.cancelled}</td>
-              <td>{c.last_job_at ? new Date(c.last_job_at).toLocaleDateString(locale()) : ''}</td>
-              <td>
-                <button disabled={busy === c.id} onClick={() => toggle(c)} style={c.is_blocked ? { background: '#fff', border: '1px solid #ddd' } : { background: '#fff', border: '1px solid #c2410c', color: '#c2410c' }}>
-                  {c.is_blocked ? t('Unblock') : t('Block')}
-                </button>
-              </td>
-            </tr>
-          ))}
-          {rows?.length === 0 && <tr><td colSpan={8} className="muted">{t('No customers found.')}</td></tr>}
-        </tbody>
-      </table>
+      <PageHead title={t('Customers')} sub={rows ? t('{n} customers · {blocked} blocked', { n: rows.length, blocked: rows.filter((c) => c.is_blocked).length }) : ' '}>
+        <button className="ghost" disabled={!rows?.length} onClick={exportCsv}><Icon name="upload" size={19} />{t('Export CSV')}</button>
+      </PageHead>
+      {error && <p className="error">{error}</p>}
+      <section className="card">
+        <div className="row"><Search value={q} onChange={setQ} placeholder={t('Search name, email or phone')} /></div>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr><th>{t('Name')}</th><th>{t('Contact')}</th><th>{t('Joined')}</th><th className="num">{t('Jobs')}</th><th className="num">{t('Completed')}</th><th className="num">{t('Cancelled')}</th><th>{t('Last job')}</th><th><span className="sr">{t('Block')}</span></th></tr>
+            </thead>
+            <tbody>
+              {rows?.map((c) => (
+                <tr key={c.id}>
+                  <td>
+                    <strong>{c.full_name ?? <span className="muted">{t('No name')}</span>}</strong>{' '}
+                    {c.is_blocked && <Pill tone="red">{t('blocked')}</Pill>}
+                  </td>
+                  <td>{c.email}<div className="muted small">{c.phone}</div></td>
+                  <td>{day(c.created_at)}</td>
+                  <td className="num">{c.jobs}</td>
+                  <td className="num">{c.completed}</td>
+                  <td className="num">{c.cancelled}</td>
+                  <td>{c.last_job_at ? day(c.last_job_at) : ''}</td>
+                  <td className="num">
+                    <button className={`${c.is_blocked ? 'ghost' : 'danger'} slim`} disabled={busy === c.id} onClick={() => toggle(c)}>
+                      {c.is_blocked ? t('Unblock') : t('Block')}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {rows?.length === 0 && <tr><td colSpan={8} className="muted">{t('No customers found.')}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </main>
   );
 }

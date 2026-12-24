@@ -1,10 +1,11 @@
 'use client';
 import type { RepeatMatch, RepeatPerson } from '@eze/client';
 import { REPEAT_SIGNALS, locale, t } from '@eze/client';
-import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { techStatus } from '@/lib/lang';
+import { refreshCounts } from '@/lib/Shell';
+import { Avatar, PageHead, Pill, Tabs } from '@/lib/ui';
 
 /**
  * Possible repeat accounts: a new (or other) account that shares an email, phone, card, address, name + postal code
@@ -41,6 +42,7 @@ export default function RepeatAccounts() {
     setBusy(m.id);
     try {
       await api.admin.decideRepeat(m.id, decision, note);
+      refreshCounts();
       await load();
     } catch (e) {
       alert((e as Error).message);
@@ -51,48 +53,33 @@ export default function RepeatAccounts() {
 
   return (
     <main>
-      <header>
-        <h1><span className="brand" />{t('Repeat accounts')}</h1>
-        <Link href="/" style={{ marginRight: 90 }}>{t('Back to dashboard')}</Link>
-      </header>
-      <p className="muted">
-        {t('Accounts that share something with a blocked customer or suspended technician. Compare the two and decide. Nothing is blocked until you do.')}
-      </p>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        <button onClick={() => setView('open')} style={view === 'open' ? {} : { background: '#fff', border: '1px solid #ddd' }}>{t('To review')}</button>
-        <button onClick={() => setView('all')} style={view === 'all' ? {} : { background: '#fff', border: '1px solid #ddd' }}>{t('All')}</button>
-      </div>
-      {error && <p style={{ color: '#c2410c' }}>{error}</p>}
+      <PageHead title={t('Repeat accounts')} sub={t('Accounts that share something with a blocked customer or suspended technician. Compare the two and decide. Nothing is blocked until you do.')} />
+      <Tabs value={view} onChange={setView} options={[{ value: 'open', text: t('To review') }, { value: 'all', text: t('All') }]} />
+      {error && <p className="error">{error}</p>}
       {rows?.length === 0 && <p className="muted">{t('Nothing to review.')}</p>}
       {rows?.map((m) => (
-        <section key={m.id} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, marginBottom: 16 }}>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-            {m.kinds.map((k) => (
-              <span key={k} className="pill" style={{ background: '#fff7e0', color: '#8a6100' }}>{t(REPEAT_SIGNALS[k] ?? k)}</span>
-            ))}
-            <span className="muted" style={{ marginLeft: 'auto' }}>{new Date(m.updated_at).toLocaleString(locale())}</span>
+        <section key={m.id} className="card">
+          <div className="between">
+            <div className="row">{m.kinds.map((k) => <Pill key={k} tone="yellow">{t(REPEAT_SIGNALS[k] ?? k)}</Pill>)}</div>
+            <span className="muted small">{new Date(m.updated_at).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })}</span>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+          <div className="two">
             <Person title={t('New account')} p={m.account} />
             <Person title={t('Blocked or suspended account')} p={m.matched_account} />
           </div>
-          <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center' }}>
-            {m.status === 'open' ? (
-              <>
-                <button disabled={busy === m.id} onClick={() => decide(m, 'same_person')} style={{ background: '#fff', border: '1px solid #c2410c', color: '#c2410c' }}>
-                  {m.account.role === 'technician' ? t('Same person: suspend') : t('Same person: block')}
-                </button>
-                <button disabled={busy === m.id} onClick={() => decide(m, 'not_same')} style={{ background: '#fff', border: '1px solid #ddd' }}>
-                  {t('Not the same person')}
-                </button>
-              </>
-            ) : (
-              <span className="muted">
-                {m.status === 'same_person' ? t('Decided: same person') : t('Decided: not the same person')}
-                {m.note ? ` · ${m.note}` : ''}
-              </span>
-            )}
-          </div>
+          {m.status === 'open' ? (
+            <div className="row">
+              <button className="danger" disabled={busy === m.id} onClick={() => decide(m, 'same_person')}>
+                {m.account.role === 'technician' ? t('Same person: suspend') : t('Same person: block')}
+              </button>
+              <button className="ghost" disabled={busy === m.id} onClick={() => decide(m, 'not_same')}>{t('Not the same person')}</button>
+            </div>
+          ) : (
+            <div className="muted">
+              {m.status === 'same_person' ? t('Decided: same person') : t('Decided: not the same person')}
+              {m.note ? ` · ${m.note}` : ''}
+            </div>
+          )}
         </section>
       ))}
     </main>
@@ -102,19 +89,14 @@ export default function RepeatAccounts() {
 function Person({ title, p }: { title: string; p: RepeatPerson }) {
   const role = p.role === 'technician' ? t('Technician') : p.role === 'customer' ? t('Customer') : p.role;
   return (
-    <div style={{ display: 'flex', gap: 12 }}>
-      {p.avatar_url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={p.avatar_url} alt={t('Selfie')} width={72} height={72} style={{ borderRadius: 8, objectFit: 'cover' }} />
-      ) : (
-        <div style={{ width: 72, height: 72, borderRadius: 8, background: '#f3f4f6' }} />
-      )}
+    <div className="quote person" style={{ alignItems: 'flex-start' }}>
+      <Avatar name={p.full_name} url={p.avatar_url} size={64} />
       <div>
-        <div className="muted" style={{ fontSize: 12, textTransform: 'uppercase' }}>{title}</div>
+        <div className="label">{title}</div>
         <strong>{p.full_name ?? t('No name')}</strong> <span className="muted">· {role}</span>
         {p.technician_status && <span className="muted"> · {techStatus(p.technician_status)}</span>}
         <div className="muted">{[p.phone, p.email].filter(Boolean).join(' · ')}</div>
-        <div className="muted">{t('Joined')} {new Date(p.created_at).toLocaleDateString(locale())}</div>
+        <div className="muted">{t('Joined')} {new Date(p.created_at).toLocaleDateString(locale(), { dateStyle: 'medium' })}</div>
         {(p.block_note || p.review_note) && p.banned_at && <div>{t('Reason')}: {p.block_note ?? p.review_note}</div>}
       </div>
     </div>

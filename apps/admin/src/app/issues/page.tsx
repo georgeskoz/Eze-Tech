@@ -1,15 +1,13 @@
 'use client';
 import { t } from '@eze/client';
-import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { Icon, PageHead, Pill } from '@/lib/ui';
 
 interface ServiceRow { id: string; name: string; category_id: string }
 interface CategoryRow { id: string; name: string }
 interface IssueRow { id: string; service_id: string; name: string; name_fr: string | null; sort_order: number; is_active: boolean }
 interface SolutionRow { id: string; issue_id: string; title: string; title_fr: string | null; steps: string; steps_fr: string | null; sort_order: number }
-
-const box = { background: '#fff', border: '1px solid #ddd' } as const;
 
 /**
  * "What's going on?" choices for each service and the suggested fixes customers try before hiring a technician
@@ -97,44 +95,40 @@ export default function IssuesPage() {
 
   return (
     <main>
-      <header>
-        <h1><span className="brand" />{t('Issues & suggested fixes')}</h1>
-        <Link href="/" style={{ marginRight: 90 }}>{t('Back to dashboard')}</Link>
-      </header>
-      <p className="muted">
-        {t('After choosing a service, customers tick what is going on, then see these fixes one at a time with "Did this solve the problem?". Yes means no technician is needed and nothing is charged. Keep each fix short and safe for anyone to try.')}
-      </p>
-      {msg && <p>{msg}</p>}
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 16 }}>
-        <label htmlFor="service">{t('Service')}</label>
-        <select id="service" value={serviceId} onChange={(e) => setServiceId(e.target.value)} style={{ padding: 10, borderRadius: 10, maxWidth: 520 }}>
-          {categories.map((c) => (
-            <optgroup key={c.id} label={c.name}>
-              {services.filter((s) => s.category_id === c.id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </optgroup>
-          ))}
-        </select>
-        <button onClick={addIssue} disabled={!serviceId}>{t('Add issue')}</button>
+      <PageHead title={t('Issues & suggested fixes')}
+        sub={t('After choosing a service, customers tick what is going on, then see these fixes one at a time with "Did this solve the problem?". Yes means no technician is needed and nothing is charged. Keep each fix short and safe for anyone to try.')} />
+      {msg && <p role="status">{msg}</p>}
+      <div className="row" style={{ alignItems: 'flex-end' }}>
+        <label className="field">{t('Service')}
+          <select value={serviceId} onChange={(e) => setServiceId(e.target.value)} style={{ minWidth: 280 }}>
+            {categories.map((c) => (
+              <optgroup key={c.id} label={c.name}>
+                {services.filter((s) => s.category_id === c.id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <button onClick={addIssue} disabled={!serviceId}><Icon name="plus" size={19} />{t('Add issue')}</button>
       </div>
       {issues.length === 0 && <p className="muted">{t('No issues for this service yet. Customers will just describe the problem in their own words.')}</p>}
       {issues.map((i) => (
-        <section key={i.id} style={{ background: '#fff', borderRadius: 12, padding: 16, marginBottom: 16 }}>
-          <h2 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 18, margin: 0 }}>
-            <span>
-              {i.name}
-              <span className="muted"> · {i.name_fr ?? t('No French name yet')}</span> {!i.is_active && <span className="muted">{t('(hidden)')}</span>}
-            </span>
-            <span style={{ display: 'flex', gap: 8 }}>
-              <button style={box} onClick={() => renameIssue(i)}>{t('Rename')}</button>
-              <button style={box} onClick={() => updateIssue(i, { is_active: !i.is_active })}>{i.is_active ? t('Hide') : t('Show')}</button>
-              <button style={{ ...box, color: '#b91c1c' }} onClick={() => removeIssue(i)}>{t('Delete')}</button>
-            </span>
-          </h2>
+        <section key={i.id} className="card">
+          <div className="between">
+            <div>
+              <h2 className="row">{i.name}{!i.is_active && <Pill>{t('Hidden')}</Pill>}</h2>
+              <div className="muted">{i.name_fr ?? t('No French name yet')}</div>
+            </div>
+            <div className="row">
+              <button className="ghost slim" onClick={() => renameIssue(i)}>{t('Rename')}</button>
+              <button className="ghost slim" onClick={() => updateIssue(i, { is_active: !i.is_active })}>{i.is_active ? t('Hide') : t('Show')}</button>
+              <button className="danger slim" onClick={() => removeIssue(i)}>{t('Delete')}</button>
+            </div>
+          </div>
           {solutions.filter((s) => s.issue_id === i.id).map((s) => (
             <SolutionEditor key={s.id} initial={s} onSave={(v) => saveSolution(i.id, v, s.id)} onDelete={() => removeSolution(s)} />
           ))}
-          <details style={{ marginTop: 12 }}>
-            <summary style={{ cursor: 'pointer', fontWeight: 600 }}>{t('Add a suggested fix')}</summary>
+          <details>
+            <summary style={{ cursor: 'pointer', fontWeight: 700, color: 'var(--forest)' }}>{t('Add a suggested fix')}</summary>
             <SolutionEditor onSave={(v) => saveSolution(i.id, v)} />
           </details>
         </section>
@@ -146,16 +140,15 @@ export default function IssuesPage() {
 /** One suggested fix: a short title and the steps, in English and French. */
 function SolutionEditor({ initial, onSave, onDelete }: { initial?: SolutionRow; onSave: (v: { title: string; title_fr: string; steps: string; steps_fr: string }) => Promise<void>; onDelete?: () => void }) {
   const [v, setV] = useState({ title: initial?.title ?? '', title_fr: initial?.title_fr ?? '', steps: initial?.steps ?? '', steps_fr: initial?.steps_fr ?? '' });
-  const area = { width: '100%', minHeight: 90, padding: 10, borderRadius: 10, border: '1px solid #ddd', font: 'inherit' } as const;
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 12, paddingTop: 12, borderTop: '1px solid #eee' }}>
+    <div className="two" style={{ gap: 10, paddingTop: 14, marginTop: initial ? 0 : 10, borderTop: '1px solid var(--line)' }}>
       <input value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} placeholder={t('Title (English)')} aria-label={t('Title (English)')} />
       <input value={v.title_fr} onChange={(e) => setV({ ...v, title_fr: e.target.value })} placeholder={t('Title (French)')} aria-label={t('Title (French)')} />
-      <textarea value={v.steps} maxLength={2000} onChange={(e) => setV({ ...v, steps: e.target.value })} placeholder={t('Steps (English)')} aria-label={t('Steps (English)')} style={area} />
-      <textarea value={v.steps_fr} maxLength={2000} onChange={(e) => setV({ ...v, steps_fr: e.target.value })} placeholder={t('Steps (French)')} aria-label={t('Steps (French)')} style={area} />
-      <div style={{ display: 'flex', gap: 8 }}>
-        <button disabled={!v.title.trim() || !v.steps.trim()} onClick={() => void onSave(v).then(() => { if (!initial) setV({ title: '', title_fr: '', steps: '', steps_fr: '' }); })}>{t('Save')}</button>
-        {onDelete && <button style={{ ...box, color: '#b91c1c' }} onClick={onDelete}>{t('Delete')}</button>}
+      <textarea value={v.steps} maxLength={2000} onChange={(e) => setV({ ...v, steps: e.target.value })} placeholder={t('Steps (English)')} aria-label={t('Steps (English)')} rows={3} />
+      <textarea value={v.steps_fr} maxLength={2000} onChange={(e) => setV({ ...v, steps_fr: e.target.value })} placeholder={t('Steps (French)')} aria-label={t('Steps (French)')} rows={3} />
+      <div className="row">
+        <button className="slim" disabled={!v.title.trim() || !v.steps.trim()} onClick={() => void onSave(v).then(() => { if (!initial) setV({ title: '', title_fr: '', steps: '', steps_fr: '' }); })}>{t('Save')}</button>
+        {onDelete && <button className="danger slim" onClick={onDelete}>{t('Delete')}</button>}
       </div>
     </div>
   );
