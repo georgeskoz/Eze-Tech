@@ -39,6 +39,13 @@ export default function RootLayout() {
       {/* Changing the language rebuilds the screens so every label switches at once. */}
       <Stack key={lang} screenOptions={{ headerTintColor: BRAND.ink, headerStyle: { backgroundColor: BRAND.background }, headerShadowVisible: false }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: t('Home') }} />
+        <Stack.Screen name="job/[id]/index" options={{ headerShown: false }} />
+        <Stack.Screen name="job/[id]/report" options={{ headerShown: false }} />
+        <Stack.Screen name="job/[id]/hand-back" options={{ headerShown: false }} />
+        <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="payouts" options={{ headerShown: false }} />
+        <Stack.Screen name="contact" options={{ headerShown: false }} />
+        <Stack.Screen name="terms" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="welcome" options={{ headerShown: false }} />
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         <Stack.Screen name="onboarding" options={{ headerShown: false, gestureEnabled: false }} />

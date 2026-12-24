@@ -1,9 +1,8 @@
 import { t } from '@eze/client';
-import { Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Linking } from 'react-native';
 import { api } from '@/lib/supabase';
-import { Body, Button, Hero, Page } from '@/lib/ui';
+import { Body, Button, Hero, Page, TopBar } from '@/lib/ui';
 
 /** Contact us (old "Contact"): email Eze-Tech. The address is set by the admin (contact@ezetech.tech for now). */
 export default function Contact() {
@@ -13,8 +12,7 @@ export default function Contact() {
   }, []);
   const email = support?.email ?? 'contact@ezetech.tech';
   return (
-    <Page header>
-      <Stack.Screen options={{ title: t('Contact us') }} />
+    <Page top={<TopBar title={t('Contact us')} />}>
       <Hero icon="mail-open-outline" title={t('We are here to help')} subtitle={t('Questions about a job, your pay or your account? Write to us and we will answer as soon as we can.')} />
       <Button label={email} icon="mail-outline" onPress={() => void Linking.openURL(`mailto:${email}?subject=${encodeURIComponent('Eze Tech Pro')}`)} />
       {support?.phone ? <Button label={support.phone} variant="secondary" icon="call-outline" onPress={() => void Linking.openURL(`tel:${support.phone}`)} /> : null}

@@ -9,7 +9,7 @@ import { finishPendingUpload, takeSelfie } from '@/lib/uploadDocument';
 import { DocumentList } from '@/lib/DocumentList';
 import { categoryIcon } from '@/lib/skillIcons';
 import { api, supabase } from '@/lib/supabase';
-import { Avatar, Body, Button, Card, Chip, Field, Hero, Icon, Page, Steps, Subtitle, UI } from '@/lib/ui';
+import { Avatar, Body, Button, Card, Chip, Field, Hero, Icon, Page, Select, Steps, Subtitle, TopBar, UI } from '@/lib/ui';
 
 /** How the technician travels to on-site jobs (old sign-up "mode of transport"). */
 const TRANSPORT: { value: TransportMode; label: string; icon: 'car-outline' | 'bicycle-outline' | 'bus-outline' | 'walk-outline' | 'speedometer-outline' }[] = [
@@ -241,7 +241,7 @@ export default function Onboarding() {
     return (
       <Page footer={<Button label={t('Go to my home screen')} onPress={() => router.replace('/')} />}>
         <View style={{ flex: 1, justifyContent: 'center', gap: 16 }}>
-          <Hero icon="checkmark-done" tone="green" title={t('Thanks, {name}!', { name: firstName.trim() })} subtitle={t('Your profile was sent. Our team checks it and we will let you know once you are approved.')} />
+          <Hero icon="checkmark-done" title={t('Thanks, {name}!', { name: firstName.trim() })} subtitle={t('Your profile was sent. Our team checks it and we will let you know once you are approved.')} />
           {profile.missing_documents.length > 0 && (
             <Card tone="yellow">
               <Body>{t('To be approved we still need {docs}. You can add them any time from My profile.', { docs: profile.missing_documents.map((m) => t(m)).join(t(' and ')) })}</Body>
@@ -277,13 +277,12 @@ export default function Onboarding() {
 
   return (
     // A new key per step so each step opens at the top instead of where the last one was scrolled.
-    <Page key={key} footer={footer}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('Back')} onPress={back} hitSlop={10}>
-          <Icon name={editing ? 'close' : 'arrow-back'} size={26} />
-        </Pressable>
-        <View style={{ flex: 1 }}>{!editing && <Steps current={step} total={STEPS.length} label={t('Step {n} of {total}', { n: step + 1, total: STEPS.length })} />}</View>
-      </View>
+    <Page
+      key={key}
+      footer={footer}
+      top={<TopBar title={editing ? t('My profile') : t('Registration')} subtitle={editing ? undefined : t('Step {n} of {total}', { n: step + 1, total: STEPS.length })} onBack={back} />}
+    >
+      {!editing && <Steps current={step} total={STEPS.length} />}
 
       {key === 'about' && (
         <>
@@ -296,11 +295,11 @@ export default function Onboarding() {
               onPress={askPhoto}
             >
               <Avatar name={`${firstName} ${lastName}`} uri={localPhoto ?? profile.avatar_url} size={110} />
-              <View style={{ position: 'absolute', right: 0, bottom: 0, width: 38, height: 38, borderRadius: 19, backgroundColor: UI.green, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: UI.background }}>
+              <View style={{ position: 'absolute', right: 0, bottom: 0, width: 38, height: 38, borderRadius: 19, backgroundColor: UI.forest, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: UI.background }}>
                 {photoBusy ? <ActivityIndicator color="#fff" /> : <Icon name="camera" size={18} color="#fff" />}
               </View>
             </Pressable>
-            <Text style={{ fontWeight: '700', color: profile.avatar_url ? UI.greenDark : UI.ink }}>
+            <Text style={{ fontWeight: '700', textAlign: 'center', color: profile.avatar_url ? UI.greenDark : UI.ink }}>
               {photoBusy && localPhoto ? t('Saving your photo…') : profile.avatar_url ? t('Looking good! Tap to change it.') : t('Tap the circle to add your profile photo')}
             </Text>
             <Body muted center>{t('Face the camera in good light, no sunglasses or hat. We compare it with your ID.')}</Body>
@@ -329,9 +328,9 @@ export default function Onboarding() {
             accessibilityRole="checkbox"
             accessibilityState={{ checked: adult }}
             onPress={() => setAdult(!adult)}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1.5, borderColor: adult ? UI.green : UI.line, padding: 14 }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1.5, borderColor: adult ? UI.forest : UI.line, padding: 14 }}
           >
-            <Icon name={adult ? 'checkbox' : 'square-outline'} size={26} color={adult ? UI.greenDark : UI.muted} />
+            <Icon name={adult ? 'checkbox' : 'square-outline'} size={26} color={adult ? UI.forest : UI.muted} />
             <Text style={{ flex: 1, fontSize: 16, color: UI.ink }}>{t('I am 18 years old or older')}</Text>
           </Pressable>
           <Field
@@ -349,19 +348,14 @@ export default function Onboarding() {
       {key === 'address' && (
         <>
           <Hero icon="home-outline" title={t('Where do you live?')} subtitle={t('Kept private. We use it to check your documents and taxes, never shown to customers.')} />
-          <Text style={{ fontWeight: '700', color: UI.ink }}>{t('Country')}</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {COUNTRIES.map((c) => (
-              <Chip key={c.code} label={lang === 'fr' ? c.fr : c.en} selected={country?.code === c.code} onPress={() => { if (country?.code !== c.code) { setCountry(c); setRegion(null); } }} />
-            ))}
-          </View>
+          <Select label={t('Country')} value={country?.code ?? null} options={COUNTRIES.map((c) => ({ value: c.code, text: lang === 'fr' ? c.fr : c.en }))}
+            onChange={(code) => {
+              if (code === country?.code) return;
+              setCountry(COUNTRIES.find((c) => c.code === code)!);
+              setRegion(null);
+            }} />
           {country && (
-            <>
-              <Text style={{ fontWeight: '700', color: UI.ink }}>{country.code === 'CA' ? t('Province or territory') : t('State')}</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {country.regions.map((x) => <Chip key={x.code} label={lang === 'fr' ? x.fr : x.en} selected={region === x.code} onPress={() => setRegion(x.code)} />)}
-              </View>
-            </>
+            <Select label={country.code === 'CA' ? t('Province or territory') : t('State')} value={region} options={country.regions.map((x) => ({ value: x.code, text: lang === 'fr' ? x.fr : x.en }))} onChange={setRegion} />
           )}
           {country && region && (
             <>
@@ -418,10 +412,10 @@ export default function Onboarding() {
             const chosen = c.skills.filter((s) => (levels[s.id] ?? 0) > 0).length;
             const isOpen = open === c.id;
             return (
-              <View key={c.id} style={{ backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1, borderColor: chosen ? UI.green : UI.line, overflow: 'hidden' }}>
+              <View key={c.id} style={{ backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1, borderColor: chosen ? UI.forest : UI.line, overflow: 'hidden' }}>
                 <Pressable accessibilityRole="button" accessibilityState={{ expanded: isOpen }} onPress={() => setOpen(isOpen ? null : c.id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}>
-                  <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: chosen ? UI.greenSoft : UI.yellowSoft, alignItems: 'center', justifyContent: 'center' }}>
-                    <Icon name={categoryIcon(c.slug)} size={22} color={chosen ? UI.greenDark : UI.ink} />
+                  <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: UI.mint, alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon name={categoryIcon(c.slug)} size={22} color={UI.forest} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 16, fontWeight: '700', color: UI.ink }}>{c.name}</Text>
@@ -486,7 +480,7 @@ export default function Onboarding() {
                 accessibilityRole="switch"
                 accessibilityState={{ checked: taxRegistered }}
                 onPress={() => setTaxRegistered(!taxRegistered)}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1.5, borderColor: taxRegistered ? UI.green : UI.line, padding: 14 }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1.5, borderColor: taxRegistered ? UI.forest : UI.line, padding: 14 }}
               >
                 <Text style={{ flex: 1, fontSize: 16, fontWeight: '700', color: UI.ink }}>
                   {isQuebec ? t('I am registered for GST and QST') : t('I am registered for GST/HST')}
@@ -525,7 +519,7 @@ export default function Onboarding() {
 
       {key === 'payouts' && (
         <>
-          <Hero icon="wallet-outline" tone="green" title={t('Getting paid')} subtitle={t('You keep 70% of the price of every job (before tax). Stripe sends it to your bank account.')} />
+          <Hero icon="wallet-outline" title={t('Getting paid')} subtitle={t('You keep 70% of the price of every job (before tax). Stripe sends it to your bank account.')} />
           <Card>
             <Row icon="shield-checkmark-outline" text={t('Your bank details are entered on Stripe’s secure page, never in this app.')} />
             <Row icon="flash-outline" text={t('Paid once the customer confirms the job is done.')} />
@@ -584,9 +578,9 @@ export default function Onboarding() {
 function ChoiceCard({ icon, title, text, value, onChange }: { icon: 'car-outline' | 'desktop-outline'; title: string; text: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
     <Pressable accessibilityRole="switch" accessibilityState={{ checked: value }} onPress={() => onChange(!value)}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1.5, borderColor: value ? UI.green : UI.line, padding: 14 }}>
-      <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: value ? UI.greenSoft : UI.yellowSoft, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name={icon} size={24} color={value ? UI.greenDark : UI.ink} />
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1.5, borderColor: value ? UI.forest : UI.line, padding: 14 }}>
+      <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: UI.mint, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name={icon} size={24} color={UI.forest} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={{ fontSize: 16, fontWeight: '700', color: UI.ink }}>{title}</Text>

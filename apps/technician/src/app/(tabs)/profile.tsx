@@ -2,12 +2,12 @@ import type { PayoutStatus, TechnicianProfile } from '@eze/client';
 import { t } from '@eze/client';
 import { router, useFocusEffect } from 'expo-router';
 import { type ReactNode, useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 import { LanguagePicker } from '@/lib/i18n';
 import { prettyPhone } from '@/lib/phone';
 import { unregisterPush } from '@/lib/push';
 import { api, supabase } from '@/lib/supabase';
-import { Avatar, Badge, Body, Button, Card, Icon, ListRow, Subtitle, UI } from '@/lib/ui';
+import { Avatar, Badge, Body, Button, Card, Icon, ListRow, Page, SectionLabel, Subtitle, TopBar, UI } from '@/lib/ui';
 
 const STATUS: Record<string, { label: string; tone: 'green' | 'yellow' | 'danger' | 'muted' }> = {
   pending_review: { label: 'Waiting for approval', tone: 'yellow' },
@@ -15,6 +15,8 @@ const STATUS: Record<string, { label: string; tone: 'green' | 'yellow' | 'danger
   rejected: { label: 'Changes needed', tone: 'danger' },
   suspended: { label: 'Suspended', tone: 'danger' },
 };
+
+const LEVEL: Record<number, string> = { 1: 'Basic', 2: 'Good', 3: 'Expert' };
 
 const edit = (step: string) => router.push({ pathname: '/onboarding', params: { step, edit: '1' } });
 
@@ -56,17 +58,23 @@ export default function Profile() {
   }
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: UI.background }} contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 60 }}>
-
-      <Card style={{ alignItems: 'center', gap: 8 }}>
-        <Avatar name={profile.full_name} uri={profile.avatar_url} size={76} />
-        <Text style={{ fontSize: 22, fontWeight: '800', color: UI.ink }}>{profile.full_name || t('Your name')}</Text>
-        {profile.phone ? <Text style={{ color: UI.muted }}>{prettyPhone(profile.phone.startsWith('+') ? profile.phone : `+${profile.phone}`)}</Text> : null}
-        <Badge label={notSent ? t('Not sent yet') : t(status.label)} tone={notSent ? 'muted' : status.tone} />
-        <View style={{ flexDirection: 'row', gap: 26, marginTop: 6 }}>
-          <Stat icon="star" value={profile.rating_avg != null ? profile.rating_avg.toFixed(1) : '—'} label={t('{n} ratings', { n: profile.rating_count })} />
-          <Stat icon="checkmark-done" value={String(profile.jobs_completed)} label={t('jobs done')} />
+    <Page tab top={<TopBar title={t('My profile')} back={false} right={<Badge label={notSent ? t('Not sent yet') : t(status.label)} tone={notSent ? 'muted' : status.tone} />} />}>
+      <Card style={{ borderRadius: 20, gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <Avatar name={profile.full_name} uri={profile.avatar_url} size={66} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ fontSize: 20, fontWeight: '800', color: UI.ink }}>{profile.full_name || t('Your name')}</Text>
+            <Text style={{ fontSize: 15, color: UI.muted }}>
+              <Text style={{ color: '#E0A800' }}>★ </Text>
+              {profile.rating_avg != null ? profile.rating_avg.toFixed(1) : '—'} · {profile.jobs_completed} {t('jobs done')}
+            </Text>
+            {profile.phone ? <Text style={{ color: UI.muted }}>{prettyPhone(profile.phone.startsWith('+') ? profile.phone : `+${profile.phone}`)}</Text> : null}
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Edit')} onPress={() => edit('about')} style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, backgroundColor: UI.mint, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
+            <Icon name="pencil-outline" color={UI.forest} />
+          </Pressable>
         </View>
+        {profile.bio ? <Body>{profile.bio}</Body> : null}
       </Card>
 
       {profile.status !== 'approved' && (
@@ -104,7 +112,6 @@ export default function Profile() {
           subtitle={[profile.offers_onsite ? t('On-site, up to {n} km', { n: profile.service_radius_km }) : null, profile.offers_remote ? t('Remote support') : null].filter(Boolean).join(' · ')}
           onPress={() => edit('work')}
         />
-        <ListRow icon="construct-outline" title={t('Skills')} subtitle={t('{n} skills chosen', { n: profile.skills.length })} onPress={() => edit('skills')} />
         <ListRow
           icon="folder-open-outline"
           title={t('Documents')}
@@ -122,6 +129,22 @@ export default function Profile() {
         )}
       </Section>
 
+      <Card style={{ borderRadius: 20 }}>
+        <SectionLabel>{t('Skills')}</SectionLabel>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {profile.skills.map((x) => (
+            <View key={x.skill_id} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, backgroundColor: UI.background, borderRadius: 12, paddingVertical: 9, paddingHorizontal: 12 }}>
+              <Text style={{ fontWeight: '700', color: UI.ink }}>{x.name}</Text>
+              <Text style={{ fontWeight: '700', color: UI.greenDark }}>{t(LEVEL[x.proficiency] ?? 'Good')}</Text>
+            </View>
+          ))}
+          <Pressable accessibilityRole="button" onPress={() => edit('skills')} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 38, borderWidth: 1, borderStyle: 'dashed', borderColor: UI.forest, borderRadius: 12, paddingHorizontal: 12, opacity: pressed ? 0.7 : 1 })}>
+            <Icon name="add" size={18} color={UI.forest} />
+            <Text style={{ fontWeight: '700', color: UI.forest }}>{t('Add or change skills')}</Text>
+          </Pressable>
+        </View>
+      </Card>
+
       <Section title={t('Getting paid')}>
         <ListRow
           icon="wallet-outline"
@@ -133,7 +156,7 @@ export default function Profile() {
       </Section>
 
       <Section title={t('Language')}>
-        <View style={{ padding: 14, backgroundColor: UI.surface }}>
+        <View style={{ paddingHorizontal: 16, paddingVertical: 10 }}>
           <LanguagePicker />
         </View>
       </Section>
@@ -169,27 +192,15 @@ export default function Profile() {
           }
         />
       </Section>
-    </ScrollView>
+    </Page>
   );
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <View style={{ gap: 8 }}>
-      <Text style={{ fontSize: 13, fontWeight: '800', color: UI.muted, textTransform: 'uppercase', letterSpacing: 0.6, marginLeft: 4 }}>{title}</Text>
-      <View style={{ borderRadius: UI.radius, overflow: 'hidden', borderWidth: 1, borderColor: UI.line, backgroundColor: UI.line, gap: 1 }}>{children}</View>
-    </View>
-  );
-}
-
-function Stat({ icon, value, label }: { icon: 'star' | 'checkmark-done'; value: string; label: string }) {
-  return (
-    <View style={{ alignItems: 'center' }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-        <Icon name={icon} size={18} color={icon === 'star' ? '#D4A800' : UI.greenDark} />
-        <Text style={{ fontSize: 20, fontWeight: '800', color: UI.ink }}>{value}</Text>
-      </View>
-      <Text style={{ color: UI.muted, fontSize: 13 }}>{label}</Text>
-    </View>
+    <Card style={{ borderRadius: 20, paddingHorizontal: 0, paddingBottom: 6, gap: 2, overflow: 'hidden' }}>
+      <View style={{ paddingHorizontal: 16 }}><SectionLabel>{title}</SectionLabel></View>
+      {children}
+    </Card>
   );
 }

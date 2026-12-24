@@ -1,10 +1,10 @@
 import type { ActiveJob, HandBackReason } from '@eze/client';
 import { HANDBACK_REASONS, t } from '@eze/client';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert } from 'react-native';
 import { api } from '@/lib/supabase';
-import { Body, Button, Choice, Field, Hero, Page } from '@/lib/ui';
+import { Body, Button, Choice, Field, Hero, Page, TopBar } from '@/lib/ui';
 
 /**
  * "I can't do this job": the technician hands the job back and it goes to the next available technician.
@@ -37,10 +37,9 @@ export default function HandBack() {
 
   return (
     <Page
-      header
+      top={<TopBar title={t("I can't do this job")} />}
       footer={<Button label={t('Hand the job back')} variant="danger" icon="return-up-back" disabled={!reason || (reason === 'other' && note.trim().length < 3)} busy={busy} onPress={send} />}
     >
-      <Stack.Screen options={{ title: t("I can't do this job") }} />
       <Hero icon="return-up-back-outline" title={t("Why can't you do it?")} subtitle={t('The job goes to the next available technician. The customer is told right away.')} />
       {HANDBACK_REASONS.map((r) => (
         <Choice key={r.value} label={t(r.label)} selected={reason === r.value} onPress={() => setReason(r.value)} />
