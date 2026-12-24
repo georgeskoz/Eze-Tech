@@ -60,7 +60,7 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Eze Tech Pro uses your camera to take your profile selfie and photos of your documents (ID, police check, diploma, resume), and of packages you pick up and deliver.",
+          "cameraPermission": "Eze Tech Pro uses your camera to take your profile selfie and photos of your documents (ID, police check, diploma, resume).",
           "photosPermission": false,
           "microphonePermission": false
         }

@@ -1,5 +1,5 @@
 'use client';
-import { i18n, t, type AdminPackageRow, type Lang } from '@eze/client';
+import { i18n, t, type Lang } from '@eze/client';
 import { type ReactNode, useEffect, useSyncExternalStore } from 'react';
 
 const KEY = 'eze.admin.lang';
@@ -57,25 +57,6 @@ export const JOB_STATUS_TEXT: Record<string, string> = {
   expired: 'No technician found',
 };
 export const jobStatus = (s: string) => t(JOB_STATUS_TEXT[s] ?? s);
-
-/** The same statuses, for a package. */
-export const PACKAGE_STATUS_TEXT: Record<string, string> = {
-  draft: 'Card not added yet',
-  searching: 'Looking for a courier',
-  offered: 'Ringing a courier',
-  accepted: 'Courier found',
-  en_route: 'Courier going to the pickup',
-  arrived: 'Courier at the pickup',
-  in_progress: 'On the way to the drop-off',
-  cancelled: 'Cancelled',
-  expired: 'No courier was available',
-};
-export function packageStatus(p: Pick<AdminPackageRow, 'status' | 'outcome' | 'failed_at' | 'at_dropoff_at'>): string {
-  if (p.outcome) return p.outcome === 'delivered' ? t('Delivered') : t('Returned');
-  if (p.status === 'in_progress' && p.failed_at) return t('Coming back to the pickup address');
-  if (p.status === 'in_progress' && p.at_dropoff_at) return t('Courier at the drop-off');
-  return t(PACKAGE_STATUS_TEXT[p.status] ?? p.status);
-}
 
 export const TECH_STATUS_TEXT: Record<string, string> = {
   pending_review: 'Waiting for review',

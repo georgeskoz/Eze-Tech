@@ -12,9 +12,6 @@ type PaymentRow = {
   amount_cents: number;
   subtotal_cents: number;
   tax_cents: number;
-  /** Packages: the courier's tip, and the part of the hold kept for a possible trip back. */
-  tip_cents: number;
-  return_hold_cents: number;
   currency: string;
   status: string;
   stripe_charge_id: string | null;
@@ -25,16 +22,6 @@ type PaymentRow = {
   transfer_reversed_cents: number;
   refunded_cents: number;
 };
-
-/**
- * How much of a technician's payout goes back for a refund. Same proportion as the price refunded; a tip stays with the
- * courier unless the whole charge is refunded.
- */
-export function payoutCut(payout: number, tip: number, charged: number, refunded: number): number {
-  if (refunded <= 0) return 0;
-  if (refunded >= charged) return payout;
-  return Math.min(payout - tip, Math.round(((payout - tip) * refunded) / Math.max(1, charged - tip)));
-}
 
 const ENDED_WITHOUT_WORK = ['cancelled', 'expired'];
 const WORK_DONE = ['completed', 'paid', 'reviewed'];
@@ -99,25 +86,15 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
 
   // ---------------------------------------------------------------- booking
 
-  /**
-   * What to hold for a job: flat price + sales tax where they are. Packages add the tip (no tax on it) and, on top of
-   * what they will pay, the price of a trip back, which is only charged if the delivery fails.
-   */
+  /** Total the customer will pay for a job: flat price + sales tax where they are. */
   async quote(jobId: string) {
-    const [job] = await this.sql<{ price_cents: number | null; tip_cents: number; return_fee_cents: number; currency: string; tax_country_code: string | null; tax_region_code: string | null }[]>`
-      select j.price_cents, j.currency, j.tax_country_code, j.tax_region_code, j.tip_cents, coalesce(d.return_fee_cents, 0) as return_fee_cents
-      from public.jobs j left join public.package_deliveries d on d.job_id = j.id where j.id = ${jobId}::uuid`;
+    const [job] = await this.sql<{ price_cents: number | null; currency: string; tax_country_code: string | null; tax_region_code: string | null }[]>`
+      select price_cents, currency, tax_country_code, tax_region_code from public.jobs where id = ${jobId}::uuid`;
     if (!job || job.price_cents == null) throw new NotFoundException('Job not found');
-    const taxOn = (cents: number) => this.sql<{ name: string; rate: string; amount_cents: number }[]>`
-      select name, rate, amount_cents from public.compute_taxes(${job.tax_country_code}, ${job.tax_region_code}, ${cents})`;
-    const sum = (rows: { amount_cents: number }[]) => rows.reduce((s, t) => s + Number(t.amount_cents), 0);
-    const taxes = await taxOn(job.price_cents);
-    const tax = sum(taxes);
-    const withReturn = job.price_cents + job.return_fee_cents;
-    // A returned package pays the delivery and the trip back but no tip, so the hold covers whichever ends up higher.
-    const pay = job.price_cents + tax + job.tip_cents;
-    const returnHold = job.return_fee_cents ? Math.max(0, withReturn + sum(await taxOn(withReturn)) - pay) : 0;
-    return { subtotal: job.price_cents, tax, tip: job.tip_cents, returnHold, total: pay + returnHold, currency: job.currency, taxes };
+    const taxes = await this.sql<{ name: string; rate: string; amount_cents: number }[]>`
+      select name, rate, amount_cents from public.compute_taxes(${job.tax_country_code}, ${job.tax_region_code}, ${job.price_cents})`;
+    const tax = taxes.reduce((s, t) => s + Number(t.amount_cents), 0);
+    return { subtotal: job.price_cents, tax, total: job.price_cents + tax, currency: job.currency, taxes };
   }
 
   /**
@@ -155,11 +132,10 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       intentId = hold.id;
       clientSecret = hold.clientSecret;
       await this.sql`
-        insert into public.payments (job_id, customer_id, stripe_payment_intent_id, amount_cents, subtotal_cents, tax_cents, tip_cents, return_hold_cents, currency, status)
-        values (${jobId}::uuid, ${user.id}::uuid, ${hold.id}, ${q.total}, ${q.subtotal}, ${q.tax}, ${q.tip}, ${q.returnHold}, ${q.currency}, 'requires_payment')
+        insert into public.payments (job_id, customer_id, stripe_payment_intent_id, amount_cents, subtotal_cents, tax_cents, currency, status)
+        values (${jobId}::uuid, ${user.id}::uuid, ${hold.id}, ${q.total}, ${q.subtotal}, ${q.tax}, ${q.currency}, 'requires_payment')
         on conflict (job_id) do update set stripe_payment_intent_id = excluded.stripe_payment_intent_id, amount_cents = excluded.amount_cents,
-          subtotal_cents = excluded.subtotal_cents, tax_cents = excluded.tax_cents, tip_cents = excluded.tip_cents,
-          return_hold_cents = excluded.return_hold_cents, currency = excluded.currency,
+          subtotal_cents = excluded.subtotal_cents, tax_cents = excluded.tax_cents, currency = excluded.currency,
           status = 'requires_payment', authorized_at = null, released_at = null, last_error = null`;
     }
     return {
@@ -236,23 +212,12 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   async capture(jobId: string) {
     const p = await this.payment(jobId);
     if (!p || p.status !== 'authorized' || !p.stripe_payment_intent_id) return p?.status ?? null;
-    // Packages: charge what the invoice says (delivered: no return trip; returned: no tip). The rest of the hold is released.
-    const [inv] = p.return_hold_cents > 0 || p.tip_cents > 0
-      ? await this.sql<{ subtotal_cents: number; tax_total_cents: number; tip_cents: number; total_cents: number }[]>`
-          select subtotal_cents, tax_total_cents, tip_cents, total_cents from public.invoices where job_id = ${jobId}::uuid`
-      : [];
     try {
-      const r = inv && inv.total_cents < p.amount_cents
-        ? await this.stripe.capture(p.stripe_payment_intent_id, `capture-${jobId}`, inv.total_cents)
-        : await this.stripe.capture(p.stripe_payment_intent_id, `capture-${jobId}`);
+      const r = await this.stripe.capture(p.stripe_payment_intent_id, `capture-${jobId}`);
       if (r.status !== 'succeeded') throw new Error(`capture returned ${r.status}`);
       await this.sql.begin(async (tx) => {
         await tx`update public.payments set status = 'captured', captured_at = now(), stripe_charge_id = ${r.chargeId}, last_error = null
                  where id = ${p.id}::uuid and status = 'authorized'`;
-        if (inv) {
-          await tx`update public.payments set amount_cents = least(amount_cents, ${inv.total_cents}), subtotal_cents = ${inv.subtotal_cents},
-                     tax_cents = ${inv.tax_total_cents}, tip_cents = ${inv.tip_cents}, return_hold_cents = 0 where id = ${p.id}::uuid`;
-        }
         await tx`update public.jobs set payment_status = 'captured' where id = ${jobId}::uuid`;
         await tx`select set_config('eze.status_note', 'Card charged', true)`;
         await tx`update public.jobs set status = 'paid' where id = ${jobId}::uuid and status = 'completed'`;
@@ -296,7 +261,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       select technician_id, technician_payout_cents from public.invoices where job_id = ${jobId}::uuid`;
     if (!inv?.technician_id) return 'none';
     // Refunds made before the payout reduce it in the same proportion.
-    const share = Math.max(0, inv.technician_payout_cents - payoutCut(inv.technician_payout_cents, p.tip_cents, p.amount_cents, p.refunded_cents));
+    const share = Math.max(0, inv.technician_payout_cents - Math.round((inv.technician_payout_cents * p.refunded_cents) / Math.max(1, p.amount_cents)));
     const [tech] = await this.sql<{ stripe_account_id: string | null; payouts_ready: boolean }[]>`
       select stripe_account_id, payouts_ready from public.technicians where id = ${inv.technician_id}::uuid`;
     let ready = !!tech?.payouts_ready;
@@ -398,9 +363,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       if (reason) await this.sql`update public.job_disputes set refund_status = 'none', refund_error = ${reason} where id = ${d.id}::uuid`;
       return reason ? 'none' : 'pending';
     }
-    // A full refund includes the tip; a partial one leaves it with the courier.
-    const refundable = d.refund_cents >= p.subtotal_cents ? p.amount_cents : p.amount_cents - p.tip_cents;
-    const card = Math.min(Math.round((d.refund_cents * refundable) / Math.max(1, p.subtotal_cents)), p.amount_cents - p.refunded_cents);
+    const card = Math.min(Math.round((d.refund_cents * p.amount_cents) / Math.max(1, p.subtotal_cents)), p.amount_cents - p.refunded_cents);
     if (card <= 0) {
       await this.sql`update public.job_disputes set refund_status = 'none', refund_error = 'Already fully refunded' where id = ${d.id}::uuid`;
       return 'none';
@@ -409,8 +372,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       const r = await this.stripe.refund({ intentId: p.stripe_payment_intent_id, amount: card, idempotencyKey: `refund-${d.id}`, disputeId: d.id });
       let reversed = 0;
       if (p.transfer_status === 'done' && p.stripe_transfer_id && p.transfer_amount_cents) {
-        const cut = (refunded: number) => payoutCut(p.transfer_amount_cents!, p.tip_cents, p.amount_cents, refunded);
-        reversed = Math.min(cut(p.refunded_cents + card) - cut(p.refunded_cents), p.transfer_amount_cents - p.transfer_reversed_cents);
+        reversed = Math.min(Math.round((p.transfer_amount_cents * card) / p.amount_cents), p.transfer_amount_cents - p.transfer_reversed_cents);
         if (reversed > 0) await this.stripe.reverseTransfer(p.stripe_transfer_id, reversed, `reverse-${d.id}`);
       }
       const refunded = p.refunded_cents + card;
@@ -514,8 +476,6 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       status: p?.status ?? 'requires_payment',
       total_cents: p?.amount_cents ?? null,
       tax_cents: p?.tax_cents ?? null,
-      tip_cents: p?.tip_cents ?? 0,
-      return_hold_cents: p?.return_hold_cents ?? 0,
       currency: p?.currency ?? null,
       refunded_cents: p?.refunded_cents ?? 0,
       // The technician and admins see the payout; customers don't need to.

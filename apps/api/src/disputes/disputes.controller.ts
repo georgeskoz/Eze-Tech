@@ -6,7 +6,7 @@ import { SQL } from '../common/tokens.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { parse } from '../common/zod.js';
 
-export const DISPUTE_REASONS = ['not_fixed', 'damage', 'overcharged', 'no_show', 'behaviour', 'other', 'not_received', 'late', 'prohibited_item'] as const;
+export const DISPUTE_REASONS = ['not_fixed', 'damage', 'overcharged', 'no_show', 'behaviour', 'other'] as const;
 /** Problems can be reported on jobs that have ended, for this many days. */
 const WINDOW_DAYS = 14;
 const ENDED = ['completed', 'paid', 'reviewed', 'cancelled'];

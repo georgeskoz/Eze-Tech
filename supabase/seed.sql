@@ -195,8 +195,3 @@ update public.services s set name_fr = v.fr, description_fr = coalesce(s.descrip
   ('backup-setup', 'Mise en place de sauvegardes', null),
   ('email-setup', 'Configuration de courriel ou de Microsoft 365', null)
 ) as v(slug, fr, dfr) where s.slug = v.slug and s.name_fr is null;
-
--- Package delivery prices (same starting row as the 2026-12-23 migration, for a fresh database). TODO(georges): confirm.
-insert into public.package_rates (market_id, base_cents, per_km_cents)
-select id, 899, 110 from public.markets where kind = 'country' and country_code = 'CA'
-on conflict do nothing;

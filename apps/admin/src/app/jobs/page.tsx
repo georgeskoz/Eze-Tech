@@ -57,7 +57,7 @@ export default function JobsBoard() {
           {rows?.map((j) => (
             <tr key={j.id}>
               <td>{new Date(j.updated_at).toLocaleString(locale())}</td>
-              <td><Link href={`/jobs/${j.id}`}>{j.kind === 'package' ? t('Package delivery') : j.title}</Link></td>
+              <td><Link href={`/jobs/${j.id}`}>{j.title}</Link></td>
               <td>
                 <span className="pill">{jobStatus(j.status)}</span>
                 {j.stuck && <span className="pill" style={{ background: '#fdecec', color: '#c2410c', marginLeft: 4 }}>{t('no tech 10+ min')}</span>}
@@ -65,7 +65,7 @@ export default function JobsBoard() {
               <td>{j.customer_name ?? ''}</td>
               <td>{j.technician_name ?? <span className="muted">{t('none yet')}</span>}</td>
               <td>{j.market ?? ''}</td>
-              <td>{j.kind === 'package' ? t('Package') : j.delivery_mode === 'remote' ? t('Remote') : t('On site')}</td>
+              <td>{j.delivery_mode === 'remote' ? t('Remote') : t('On site')}</td>
               <td>{formatPrice(j.price_cents, j.currency)}</td>
               <td>{j.message_count || ''}</td>
             </tr>

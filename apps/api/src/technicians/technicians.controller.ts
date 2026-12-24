@@ -96,16 +96,11 @@ export class TechniciansController {
   @Roles('technician')
   async currentOffer(@CurrentUser() user: AuthUser) {
     const [o] = await this.sql`
-      select o.id, o.job_id, o.expires_at, o.eta_minutes, o.distance_m, j.kind, j.title, j.description, j.ai_summary, j.address_text,
+      select o.id, o.job_id, o.expires_at, o.eta_minutes, o.distance_m, j.title, j.description, j.ai_summary, j.address_text,
              j.delivery_mode, j.price_cents, j.currency,
              -- what the technician earns: their share of the pre-tax price (70%)
-             round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int + j.tip_cents as payout_cents,
-             -- a package: enough to decide, but no names, phones or unit numbers before accepting
-             case when d.job_id is null then null else json_build_object(
-               'dropoff_address', d.dropoff_address, 'distance_km', d.distance_km, 'size', d.size, 'weight_kg', d.weight_kg, 'category', d.category,
-               'speed', d.speed, 'deliver_by', d.deliver_by, 'dropoff_method', d.dropoff_method, 'tip_cents', j.tip_cents) end as package
+             round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int as payout_cents
       from public.job_offers o join public.jobs j on j.id = o.job_id
-      left join public.package_deliveries d on d.job_id = j.id
       where o.technician_id = ${user.id}::uuid and o.status = 'ringing' and o.expires_at > now()`;
     return o ?? null;
   }
@@ -115,10 +110,10 @@ export class TechniciansController {
   @Roles('technician')
   async activeJob(@CurrentUser() user: AuthUser) {
     const [j] = await this.sql`
-      select j.id, j.kind, j.status, j.title, j.description, j.ai_summary, j.delivery_mode, j.address_text, j.price_cents, j.currency,
+      select j.id, j.status, j.title, j.description, j.ai_summary, j.delivery_mode, j.address_text, j.price_cents, j.currency,
              extensions.st_y(j.location::extensions.geometry) as lat, extensions.st_x(j.location::extensions.geometry) as lng,
              split_part(coalesce(p.full_name, ''), ' ', 1) as customer_first_name, o.legal_name as business_name,
-             round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int + j.tip_cents as payout_cents,
+             round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int as payout_cents,
              j.accepted_at,
              j.accepted_at + make_interval(mins => coalesce(public.setting_text('technician_review_minutes')::int, 10)) as review_until
       from public.jobs j
@@ -138,7 +133,7 @@ export class TechniciansController {
     return this.sql`
       select j.id, j.status, j.title, j.delivery_mode, j.completed_at, j.currency,
              coalesce(i.technician_payout_cents,
-                      round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int + j.tip_cents) as payout_cents,
+                      round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int) as payout_cents,
              r.rating
       from public.jobs j
       left join public.invoices i on i.job_id = j.id
@@ -156,7 +151,7 @@ export class TechniciansController {
       with mine as (
         select j.status, j.completed_at, j.currency,
                coalesce(i.technician_payout_cents,
-                        round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int + j.tip_cents) as payout_cents,
+                        round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int) as payout_cents,
                coalesce(pay.transfer_status, 'none') as transfer_status
         from public.jobs j
         left join public.invoices i on i.job_id = j.id
@@ -181,10 +176,10 @@ export class TechniciansController {
     const { view } = parse(JobsView, query);
     const statuses = view === 'active' ? ACTIVE : view === 'done' ? DONE : ['cancelled', 'expired'];
     return this.sql`
-      select j.id, j.kind, j.status, j.title, j.delivery_mode, j.currency, j.created_at, j.completed_at,
+      select j.id, j.status, j.title, j.delivery_mode, j.currency, j.created_at, j.completed_at,
              split_part(coalesce(p.full_name, ''), ' ', 1) as customer_first_name,
              coalesce(i.technician_payout_cents,
-                      round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int + j.tip_cents) as payout_cents,
+                      round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int) as payout_cents,
              coalesce(pay.transfer_status, 'none') as transfer_status, r.rating
       from public.jobs j
       join public.profiles p on p.id = j.customer_id
@@ -202,10 +197,10 @@ export class TechniciansController {
   async job(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Query() query: unknown) {
     const fr = (query as { lang?: string })?.lang === 'fr';
     const [j] = await this.sql`
-      select j.id, j.kind, j.status, j.title, j.description, j.ai_summary, j.delivery_mode, j.address_text, j.currency,
+      select j.id, j.status, j.title, j.description, j.ai_summary, j.delivery_mode, j.address_text, j.currency,
              extensions.st_y(j.location::extensions.geometry) as lat, extensions.st_x(j.location::extensions.geometry) as lng,
              split_part(coalesce(p.full_name, ''), ' ', 1) as customer_first_name, o.legal_name as business_name,
-             round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int + j.tip_cents as payout_cents,
+             round(j.price_cents * coalesce(public.setting_text('technician_share_percent')::numeric, 70) / 100)::int as payout_cents,
              j.accepted_at, j.completed_at, j.created_at, j.completion_outcome, j.completion_notes,
              j.accepted_at + make_interval(mins => coalesce(public.setting_text('technician_review_minutes')::int, 10)) as review_until,
              coalesce(pay.transfer_status, 'none') as transfer_status,

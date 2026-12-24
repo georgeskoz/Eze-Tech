@@ -52,13 +52,6 @@ services:
       - { key: DATABASE_URL, sync: false }
       # Optional until the Expo account exists; pushes are simply not delivered without app builds.
       - { key: EXPO_ACCESS_TOKEN, sync: false }
-      # Texts to the person receiving a package (Twilio). Off until all four and PUBLIC_API_URL are filled in.
-      - { key: TWILIO_ACCOUNT_SID, sync: false }
-      - { key: TWILIO_API_KEY_SID, sync: false }
-      - { key: TWILIO_API_KEY_SECRET, sync: false }
-      - { key: TWILIO_MESSAGING_SERVICE_SID, sync: false }
-      # The API's own address (same as on eze-api): the live tracking link in those texts starts with it.
-      - { key: PUBLIC_API_URL, sync: false }
 
   # Admin portal. Free plan: it sleeps when nobody uses it and takes about a minute to wake up.
   - type: web

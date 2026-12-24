@@ -37,8 +37,6 @@ export default function RootLayout() {
       <Stack key={lang} screenOptions={{ headerTintColor: BRAND.ink, headerStyle: { backgroundColor: UI.background }, headerShadowVisible: false }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: t('Home') }} />
         <Stack.Screen name="book" options={{ headerShown: false }} />
-        <Stack.Screen name="send" options={{ headerShown: false }} />
-        <Stack.Screen name="package/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="job/[id]/index" options={{ headerShown: false }} />
         <Stack.Screen name="job/[id]/tech/[techId]" options={{ headerShown: false }} />
         <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />

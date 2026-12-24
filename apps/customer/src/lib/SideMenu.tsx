@@ -48,7 +48,6 @@ export function SideMenu({ open, onClose, me }: { open: boolean; onClose: () => 
           </View>
           <ScrollView contentContainerStyle={{ padding: 12, gap: 2, paddingBottom: insets.bottom + 20 }}>
             {row('home-outline', t('Home'), onClose, 'current')}
-            {row('cube-outline', t('Send a package'), () => go('/send'))}
             {row('briefcase-outline', t('My jobs'), () => go('/jobs'))}
             {row('person-outline', t('My account'), () => go('/account'))}
             {row('business-outline', t('Business account'), () => go('/business'))}

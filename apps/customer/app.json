@@ -15,7 +15,7 @@
           "remote-notification"
         ],
         "CFBundleAllowMixedLocalizations": true,
-        "NSCameraUsageDescription": "Eze Tech uses your camera to scan your payment card, so you don't have to type the card number, and to take a photo of a package you send."
+        "NSCameraUsageDescription": "Eze Tech uses your camera to scan your payment card, so you don't have to type the card number."
       },
       "config": {
         "usesNonExemptEncryption": false
@@ -43,14 +43,6 @@
         "expo-notifications",
         {
           "color": "#4B9745"
-        }
-      ],
-      [
-        "expo-image-picker",
-        {
-          "cameraPermission": "Eze Tech uses your camera to scan your payment card, so you don't have to type the card number, and to take a photo of a package you send.",
-          "photosPermission": false,
-          "microphonePermission": false
         }
       ],
       [

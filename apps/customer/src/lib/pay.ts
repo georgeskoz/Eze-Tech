@@ -23,10 +23,10 @@ function confirmTotal(total: number, tax: number, currency: string) {
  * Holds the job's total (flat price + sales tax) on the customer's card with Stripe's card form.
  * Card only, never cash. Returns true when the hold is in place (or payments are off on a test server).
  */
-export async function holdCard(jobId: string, defaults: { email?: string | null; name?: string | null; /** The screen already showed what is held and when it is charged. */ totalShown?: boolean } = {}): Promise<boolean> {
+export async function holdCard(jobId: string, defaults: { email?: string | null; name?: string | null } = {}): Promise<boolean> {
   const prep = await api.jobs.preparePayment(jobId);
   if (!prep.enabled || prep.alreadyAuthorized) return true;
-  if (!defaults.totalShown && !(await confirmTotal(prep.total, prep.tax, prep.currency))) return false;
+  if (!(await confirmTotal(prep.total, prep.tax, prep.currency))) return false;
   if (stripeKey !== prep.publishableKey) {
     await initStripe({ publishableKey: prep.publishableKey, urlScheme: 'eze-tech' });
     stripeKey = prep.publishableKey;

@@ -15,8 +15,6 @@ export interface InvoiceRow {
   subtotal_cents: number;
   tax_lines: { name: string; rate: number; amount_cents: number; registration_number?: string | null }[];
   tax_total_cents: number;
-  /** Packages: the courier's tip, added after tax. */
-  tip_cents?: number;
   total_cents: number;
   technician_payout_cents: number;
   platform_fee_cents: number;
@@ -30,9 +28,9 @@ const money = (cents: number, currency: string, lang: Lang) =>
 
 const LABELS = {
   en: { invoice: 'Invoice', billTo: 'Bill to', attn: 'Attn', description: 'Description', qty: 'Qty', price: 'Price', amount: 'Amount',
-        subtotal: 'Subtotal', tip: 'Courier tip', total: 'Total', paid: 'Paid by card', payable: 'Payable by card in the Eze Tech app', noCash: 'Technicians never accept cash.' },
+        subtotal: 'Subtotal', total: 'Total', paid: 'Paid by card', payable: 'Payable by card in the Eze Tech app', noCash: 'Technicians never accept cash.' },
   fr: { invoice: 'Facture', billTo: 'Facturer à', attn: 'À l’attention de', description: 'Description', qty: 'Qté', price: 'Prix', amount: 'Montant',
-        subtotal: 'Sous-total', tip: 'Pourboire du livreur', total: 'Total', paid: 'Payé par carte', payable: 'Payable par carte dans l’appli Eze Tech', noCash: 'Les techniciens n’acceptent jamais d’argent comptant.' },
+        subtotal: 'Sous-total', total: 'Total', paid: 'Payé par carte', payable: 'Payable par carte dans l’appli Eze Tech', noCash: 'Les techniciens n’acceptent jamais d’argent comptant.' },
 } as const;
 /** Canadian sales tax names in French. */
 const TAX_FR: Record<string, string> = { GST: 'TPS', HST: 'TVH', QST: 'TVQ', PST: 'TVP' };
@@ -64,7 +62,6 @@ export function renderInvoiceHtml(inv: InvoiceRow, lang: Lang = i18n.get()): str
 ${inv.lines.map((l) => `<tr><td>${esc(l.description)}</td><td class="r">${esc(l.quantity)}</td><td class="r">${m(l.unit_price_cents)}</td><td class="r">${m(l.amount_cents)}</td></tr>`).join('')}
 <tr><td colspan="3" class="r">${L.subtotal}</td><td class="r">${m(inv.subtotal_cents)}</td></tr>
 ${inv.tax_lines.map((t) => `<tr><td colspan="3" class="r">${esc(tax(t.name))} (${esc(Number(t.rate))}%)${t.registration_number ? ` <span class="muted">#${esc(t.registration_number)}</span>` : ''}</td><td class="r">${m(t.amount_cents)}</td></tr>`).join('')}
-${inv.tip_cents ? `<tr><td colspan="3" class="r">${L.tip}</td><td class="r">${m(inv.tip_cents)}</td></tr>` : ''}
 <tr class="total"><td colspan="3" class="r">${L.total} (${esc(inv.currency.toUpperCase())})</td><td class="r">${m(inv.total_cents)}</td></tr>
 </tbody></table>
 <p class="${inv.status === 'paid' ? 'paid' : 'muted'}">${inv.status === 'paid' ? L.paid : L.payable}. ${L.noCash}</p>

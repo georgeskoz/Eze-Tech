@@ -8,7 +8,7 @@ describe('push text', () => {
     const src = readFileSync(join(__dirname, 'notifier.ts'), 'utf8');
     const keys = [...src.matchAll(/tr\(\w+, (['"])((?:(?!\1).)+)\1/g)].map((m) => m[2]!);
     // the accepted message picks one of two keys
-    keys.push('{name} will connect with you shortly.', '{name} will head your way soon.', 'Return finished', 'Delivery finished');
+    keys.push('{name} will connect with you shortly.', '{name} will head your way soon.');
     expect(keys.length).toBeGreaterThan(20);
     expect(keys.filter((k) => !(k in PUSH_FR))).toEqual([]);
   });
