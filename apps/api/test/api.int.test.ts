@@ -546,6 +546,17 @@ describe.skipIf(!url)('API', () => {
     expect((await request(s).get(`/jobs/${jobId}/messages`).set(await auth('customer')).expect(200)).body.canSend).toBe(false);
     expect((await request(s).get('/admin/jobs?view=active&q=printer').set(await auth('admin')).expect(200)).body).toEqual([]);
 
+    // Dashboard numbers and invoices: admins only.
+    await request(s).get(`/admin/overview?since=${new Date(0).toISOString()}`).set(await auth('customer')).expect(403);
+    const overview = (await request(s).get(`/admin/overview?since=${new Date(0).toISOString()}`).set(await auth('admin')).expect(200)).body;
+    expect(overview.technician_share_percent).toBe(70);
+    expect(overview.jobs_today).toBeGreaterThan(0);
+    expect(overview.accepted_week).toBeGreaterThanOrEqual(overview.first_ring_week);
+    await request(s).get('/admin/overview?since=yesterday').set(await auth('admin')).expect(400);
+    await request(s).get('/admin/invoices').set(await auth('customer')).expect(403);
+    const invoices = (await request(s).get('/admin/invoices').set(await auth('admin')).expect(200)).body;
+    expect(invoices.every((i: { number: string; total_cents: number }) => i.number && i.total_cents >= 0)).toBe(true);
+
     // Customers list and blocking.
     const customers = await request(s).get('/admin/customers?q=casey').set(await auth('admin')).expect(200);
     expect(customers.body[0]).toMatchObject({ id: ids.customer, full_name: 'Casey', is_blocked: false });

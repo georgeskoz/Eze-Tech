@@ -398,6 +398,18 @@ export interface AdminJobRow {
   message_count: number;
 }
 interface Person { id: string; name: string | null; email: string | null; phone: string | null }
+/** Dashboard numbers for the admin portal. */
+export interface AdminOverview {
+  technicians_online: number;
+  technicians_approved: number;
+  jobs_today: number;
+  /** Jobs accepted in the last 7 days, and how many of those were accepted by the first technician rung. */
+  accepted_week: number;
+  first_ring_week: number;
+  technician_share_percent: number;
+}
+export type AdminInvoiceRow = InvoiceRow & { customer_name: string | null; customer_email: string | null };
+
 export interface AdminJobDetail extends Omit<AdminJobRow, 'customer_name' | 'technician_name' | 'stuck' | 'message_count'> {
   description: string | null;
   ai_summary: string | null;
@@ -717,6 +729,8 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       disputes: (status: 'open' | 'resolved' = 'open') => call<AdminDispute[]>('GET', `/admin/disputes?status=${status}`),
       resolveDispute: (id: string, input: { outcome: DisputeOutcome; refundCents?: number; note: string }) =>
         call<Dispute>('POST', `/admin/disputes/${id}/resolve`, input),
+      overview: (since: Date) => call<AdminOverview>('GET', `/admin/overview?since=${encodeURIComponent(since.toISOString())}`),
+      invoices: () => call<AdminInvoiceRow[]>('GET', '/admin/invoices'),
       repeatAccounts: (status: 'open' | 'all' = 'open') => call<RepeatMatch[]>('GET', `/admin/repeat-accounts?status=${status}`),
       repeatAccountsOpen: () => call<{ open: number }>('GET', '/admin/repeat-accounts/count'),
       decideRepeat: (id: number, decision: 'same_person' | 'not_same', note?: string) =>

@@ -1,35 +1,29 @@
 'use client';
-import { formatPrice, locale, renderInvoiceHtml, t, type InvoiceRow } from '@eze/client';
+import { formatPrice, locale, renderInvoiceHtml, t, type AdminInvoiceRow as Row } from '@eze/client';
 import { useEffect, useMemo, useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { downloadCsv, Icon, PageHead, Pill, Search, Stat } from '@/lib/ui';
 
 const INVOICE_STATUS_TEXT: Record<string, string> = { issued: 'Issued', paid: 'Paid', void: 'Void' };
 
-type Row = InvoiceRow & { profiles: { full_name: string | null; email: string | null } | null };
-
 /**
  * Every invoice, searchable by customer or business, with the technician and Eze-Tech shares. Print opens the same invoice the customer
- * receives. Only admins see all invoices (enforced by database row-level security).
+ * receives. Only admins see all invoices (enforced by the API).
  */
 export default function InvoicesPage() {
   const [rows, setRows] = useState<Row[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
 
   useEffect(() => {
-    supabase
-      .from('invoices')
-      .select('*, profiles:customer_id(full_name,email)')
-      .order('issued_at', { ascending: false })
-      .limit(500)
-      .then(({ data }) => setRows((data as unknown as Row[]) ?? []));
+    api.admin.invoices().then(setRows).catch((e: Error) => setError(e.message));
   }, []);
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     if (!needle) return rows;
     return rows.filter((r) =>
-      [r.number, r.bill_to.name, r.bill_to.contact, r.bill_to.email, r.profiles?.full_name, r.profiles?.email]
+      [r.number, r.bill_to.name, r.bill_to.contact, r.bill_to.email, r.customer_name, r.customer_email]
         .some((v) => v?.toLowerCase().includes(needle)),
     );
   }, [rows, q]);
@@ -61,6 +55,7 @@ export default function InvoicesPage() {
       <PageHead title={t('Invoices')} sub={t('One invoice is made for each finished job')}>
         <button className="ghost" disabled={!shown.length} onClick={exportCsv}><Icon name="upload" size={19} />{t('Export CSV')}</button>
       </PageHead>
+      {error && <p className="error">{error}</p>}
       <div className="stats">
         <Stat label={t('Sales')} value={formatPrice(sum((r) => r.subtotal_cents), currency)} note={t('{n} invoices, before tax', { n: shown.length })} />
         <Stat label={t('Tax collected')} value={formatPrice(sum((r) => r.tax_total_cents), currency)} note={t('To send to the governments')} />

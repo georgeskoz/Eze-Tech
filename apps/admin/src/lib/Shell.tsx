@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { t } from '@eze/client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
 import { Brand, Icon, LangSwitch, type IconName } from '@/lib/ui';
@@ -38,8 +38,21 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // Someone signed in with a customer or technician account gets a clear message instead of empty pages.
+  const userId = session?.user.id;
+  const [access, setAccess] = useState<'admin' | 'other' | 'unknown' | null>(null);
+  useEffect(() => {
+    setAccess(null);
+    if (!userId) return;
+    let live = true;
+    void supabase.rpc('is_admin').then(({ data, error }) => { if (live) setAccess(error ? 'unknown' : data === true ? 'admin' : 'other'); });
+    return () => { live = false; };
+  }, [userId]);
+
   if (session === undefined) return null;
   if (!session) return <SignIn />;
+  if (access === null) return null;
+  if (access !== 'admin') return <NotAdmin email={session.user.email} failed={access === 'unknown'} />;
   return (
     <div className="shell">
       <SideMenu />
@@ -96,28 +109,64 @@ function SideMenu() {
   );
 }
 
-function SignIn() {
-  const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(false);
+function SignInCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="signin">
       <div className="card">
         <Brand />
-        <h1>{t('Sign in')}</h1>
-        {sent ? (
-          <p>{t('Check your inbox.')}</p>
-        ) : (
-          <form style={{ display: 'grid', gap: 16 }} onSubmit={async (e) => { e.preventDefault(); await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } }); setSent(true); }}>
-            <p className="muted">{t('Sign in with your admin email. We will send you a link.')}</p>
-            <label className="field">{t('Admin email')}<input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-            <button type="submit">{t('Send link')}</button>
-          </form>
-        )}
+        <h1>{title}</h1>
+        {children}
         <div className="between">
           <span className="row muted small"><Icon name="lock" size={18} />{t('Admins only')}</span>
           <LangSwitch />
         </div>
       </div>
     </div>
+  );
+}
+
+function SignIn() {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const { error: err } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    setBusy(false);
+    if (!err) return;
+    setError(
+      err.code === 'invalid_credentials' ? t('Wrong email or password.')
+        : err.status === 429 ? t('Too many tries. Wait a few minutes, then try again.')
+        : t('Could not sign in: {error}', { error: err.message }),
+    );
+  }
+
+  return (
+    <SignInCard title={t('Sign in')}>
+      <form style={{ display: 'grid', gap: 16 }} onSubmit={submit}>
+        <label className="field">{t('Admin email')}<input type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+        <label className="field">{t('Password')}<input type={show ? 'text' : 'password'} required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+        <label className="row small"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />{t('Show password')}</label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="submit" disabled={busy}>{busy ? t('Signing in…') : t('Sign in')}</button>
+      </form>
+    </SignInCard>
+  );
+}
+
+function NotAdmin({ email, failed }: { email: string | undefined; failed: boolean }) {
+  return (
+    <SignInCard title={failed ? t('Could not check your account') : t('Not an admin account')}>
+      <p>{failed ? t('Check your internet connection, then try again.') : t('{email} is signed in, but it is not an admin account.', { email: email ?? t('this account') })}</p>
+      <div className="row">
+        {failed && <button onClick={() => location.reload()}>{t('Try again')}</button>}
+        <button className="ghost" onClick={() => supabase.auth.signOut()}>{t('Sign out')}</button>
+      </div>
+    </SignInCard>
   );
 }

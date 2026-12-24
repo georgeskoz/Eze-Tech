@@ -15,6 +15,8 @@ const JobsQuery = z.object({
   q: z.string().trim().max(100).optional(),
 });
 const CustomersQuery = z.object({ q: z.string().trim().max(100).optional() });
+/** since: the start of the admin's own day, so "today" follows their time zone. */
+const OverviewQuery = z.object({ since: z.iso.datetime({ offset: true }) });
 const Block = z.object({ blocked: z.boolean(), note: z.string().trim().max(500).optional() });
 
 const LIVE: string[] = ['searching', 'offered', ...ACTIVE_JOB_STATUSES];
@@ -104,6 +106,29 @@ export class AdminController {
       where p.role = 'customer'
         and (${like}::text is null or p.full_name ilike ${like} or p.email ilike ${like} or p.phone ilike ${like})
       group by p.id order by max(j.created_at) desc nulls last, p.created_at desc limit 200`;
+  }
+
+  /** Numbers for the dashboard, and the technician share of each job (used on the prices page). */
+  @Get('overview')
+  async overview(@Query() query: unknown) {
+    const { since } = parse(OverviewQuery, query);
+    const [row] = await this.sql`
+      select (select count(*)::int from public.technicians where is_online) as technicians_online,
+             (select count(*)::int from public.technicians where status = 'approved') as technicians_approved,
+             (select count(*)::int from public.jobs where created_at >= ${since}::timestamptz and status <> 'draft') as jobs_today,
+             (select count(*)::int from public.jobs where accepted_at > now() - interval '7 days') as accepted_week,
+             (select count(*)::int from public.jobs where accepted_at > now() - interval '7 days' and offer_attempts = 1) as first_ring_week,
+             coalesce(public.setting_text('technician_share_percent')::numeric, 70)::float8 as technician_share_percent`;
+    return row;
+  }
+
+  /** Latest invoices with the customer they belong to and both shares. */
+  @Get('invoices')
+  async invoices() {
+    return this.sql`
+      select i.*, p.full_name as customer_name, p.email as customer_email
+      from public.invoices i left join public.profiles p on p.id = i.customer_id
+      order by i.issued_at desc limit 500`;
   }
 
   /** Block or unblock a customer account (blocked accounts can't use the apps). Recorded in the audit log. */
