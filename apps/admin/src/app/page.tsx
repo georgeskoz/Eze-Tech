@@ -1,148 +1,111 @@
 'use client';
-import type { Session } from '@supabase/supabase-js';
-import { formatPrice, locale, t } from '@eze/client';
-import { jobStatus, techStatus } from '@/lib/lang';
+import type { AdminDispute, AdminJobRow } from '@eze/client';
+import { DISPUTE_REASONS, formatPrice, locale, t } from '@eze/client';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { jobStatus } from '@/lib/lang';
 import { supabase } from '@/lib/supabase';
+import { Icon, PageHead, Pill, Stat, toneOf } from '@/lib/ui';
 
-interface JobRow {
-  id: string;
-  title: string;
-  status: string;
-  match_mode: string;
-  delivery_mode: string;
-  price_cents: number | null;
-  currency: string;
-  markets: { name: string } | null;
-  created_at: string;
-  offer_attempts: number;
-}
-interface TechRow {
-  id: string;
-  status: string;
-  is_online: boolean;
-  rating_avg: number | null;
-  jobs_completed: number;
-}
+interface Numbers { online: number; approved: number; today: number; rung: number; firstRing: number }
 
-/**
- * Phase 1 admin: sign in by email link, live jobs board, technicians list.
- * Only profiles with role 'admin' see data (enforced by database row-level security, not by this page).
- * Prices per city/country: /prices.
- * Technician approval queue: /technicians. TODO: customers, disputes, markets editor.
- */
-export default function AdminHome() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(false);
-  const [jobs, setJobs] = useState<JobRow[]>([]);
-  const [techs, setTechs] = useState<TechRow[]>([]);
+/** Live dispatch: today's numbers, the jobs going on now, and what needs a person to look at it. */
+export default function Dashboard() {
+  const [live, setLive] = useState<AdminJobRow[] | null>(null);
+  const [attention, setAttention] = useState<AdminJobRow[]>([]);
+  const [disputes, setDisputes] = useState<AdminDispute[]>([]);
+  const [n, setN] = useState<Numbers | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
-  }, []);
-
-  useEffect(() => {
-    if (!session) return;
     const load = async () => {
-      const [j, tq] = await Promise.all([
-        supabase.from('jobs').select('id,title,status,match_mode,delivery_mode,price_cents,currency,markets(name),created_at,offer_attempts').order('created_at', { ascending: false }).limit(50),
-        supabase.from('technicians').select('id,status,is_online,rating_avg,jobs_completed').order('created_at', { ascending: false }).limit(50),
-      ]);
-      setJobs((j.data as unknown as JobRow[]) ?? []);
-      setTechs((tq.data as TechRow[]) ?? []);
+      const midnight = new Date();
+      midnight.setHours(0, 0, 0, 0);
+      const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+      const count = (table: string) => supabase.from(table).select('id', { count: 'exact', head: true });
+      try {
+        const [j, a, d, online, approved, today, rung, firstRing] = await Promise.all([
+          api.admin.jobs('active'),
+          api.admin.jobs('attention'),
+          api.admin.disputes('open'),
+          count('technicians').eq('is_online', true),
+          count('technicians').eq('status', 'approved'),
+          count('jobs').gte('created_at', midnight.toISOString()).neq('status', 'draft'),
+          count('jobs').gte('accepted_at', weekAgo),
+          count('jobs').gte('accepted_at', weekAgo).eq('offer_attempts', 1),
+        ]);
+        setLive(j);
+        setAttention(a);
+        setDisputes(d);
+        setN({ online: online.count ?? 0, approved: approved.count ?? 0, today: today.count ?? 0, rung: rung.count ?? 0, firstRing: firstRing.count ?? 0 });
+        setError(null);
+      } catch (e) {
+        setError((e as Error).message);
+      }
     };
     void load();
+    const timer = setInterval(() => void load(), 30_000);
     const ch = supabase.channel('admin-jobs').on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, () => void load()).subscribe();
-    return () => void supabase.removeChannel(ch);
-  }, [session]);
-
-  if (!session) {
-    return (
-      <main>
-        <h1><span className="brand" />{t('Eze Tech Admin')}</h1>
-        <p className="muted">{t('Sign in with your admin email. We will send you a link.')}</p>
-        {sent ? (
-          <p>{t('Check your inbox.')}</p>
-        ) : (
-          <form onSubmit={async (e) => { e.preventDefault(); await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } }); setSent(true); }} style={{ display: 'flex', gap: 8 }}>
-            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@eze-tech.net" />
-            <button type="submit">{t('Send link')}</button>
-          </form>
-        )}
-      </main>
-    );
-  }
+    return () => {
+      clearInterval(timer);
+      void supabase.removeChannel(ch);
+    };
+  }, []);
 
   return (
     <main>
-      <header>
-        <h1><span className="brand" />{t('Eze Tech Admin')}</h1>
-        <span style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginRight: 90 }}>
-          <Link href="/jobs">{t('Jobs')}</Link>
-          <Link href="/customers">{t('Customers')}</Link>
-          <Link href="/disputes">{t('Problems')}</Link>
-          <Link href="/payments">{t('Payments')}</Link>
-          <Link href="/technicians">{t('Technicians')}</Link>
-          <RepeatLink />
-          <Link href="/prices">{t('Services & prices')}</Link>
-          <Link href="/issues">{t('Issues & suggested fixes')}</Link>
-          <Link href="/invoices">{t('Invoices')}</Link>
-          <button onClick={() => supabase.auth.signOut()}>{t('Sign out')}</button>
-        </span>
-      </header>
-      <h2>{t('Live jobs')} <Link href="/jobs" style={{ fontSize: 14, fontWeight: 400 }}>{t('open the jobs board')}</Link></h2>
-      <table>
-        <thead><tr><th>{t('Created')}</th><th>{t('Title')}</th><th>{t('Status')}</th><th>{t('City')}</th><th>{t('Type')}</th><th>{t('Price')}</th><th>{t('Mode')}</th><th>{t('Rings')}</th></tr></thead>
-        <tbody>
-          {jobs.map((j) => (
-            <tr key={j.id}>
-              <td>{new Date(j.created_at).toLocaleString(locale())}</td>
-              <td><Link href={`/jobs/${j.id}`}>{j.title}</Link></td>
-              <td><span className="pill">{jobStatus(j.status)}</span></td>
-              <td>{j.markets?.name ?? ''}</td>
-              <td>{j.delivery_mode === 'remote' ? t('Remote') : t('On site')}</td>
-              <td>{formatPrice(j.price_cents, j.currency)}</td>
-              <td>{j.match_mode === 'auto' ? t('Auto-match') : t('Customer picks')}</td>
-              <td>{j.offer_attempts}</td>
-            </tr>
+      <PageHead title={t('Live dispatch')} sub={new Date().toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric' })} />
+      {error && <p className="error">{error}</p>}
+      <div className="stats">
+        <Stat label={t('Technicians online')} value={n?.online ?? '–'} note={n ? t('of {n} approved', { n: n.approved }) : ' '} />
+        <Stat label={t('Jobs today')} value={n?.today ?? '–'} note={live ? t('{n} live now', { n: live.length }) : ' '} />
+        <Stat label={t('Looking for a technician')} value={live ? live.filter((x) => x.status === 'searching' || x.status === 'offered').length : '–'} note={t('Right now')} />
+        <Stat label={t('First-ring accepts')} value={n?.rung ? new Intl.NumberFormat(locale(), { style: 'percent' }).format(n.firstRing / n.rung) : '–'} note={t('Last 7 days')} />
+      </div>
+      <div className="split">
+        <section className="card">
+          <div className="between"><h2>{t('Live jobs')}</h2><Link href="/jobs">{t('Open the jobs board')}</Link></div>
+          <div className="scroll">
+            <table>
+              <thead><tr><th>{t('Job')}</th><th>{t('Status')}</th><th>{t('Type')}</th><th className="num">{t('Price')}</th></tr></thead>
+              <tbody>
+                {live?.slice(0, 12).map((j) => (
+                  <tr key={j.id}>
+                    <td><Link href={`/jobs/${j.id}`}>{j.title}</Link><div className="muted small">{[new Date(j.created_at).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }), j.market].filter(Boolean).join(' · ')}</div></td>
+                    <td><Pill tone={toneOf(j.status)}>{jobStatus(j.status)}</Pill></td>
+                    <td>{j.delivery_mode === 'remote' ? t('Remote') : t('On site')}</td>
+                    <td className="num">{formatPrice(j.price_cents, j.currency)}</td>
+                  </tr>
+                ))}
+                {live?.length === 0 && <tr><td colSpan={4} className="muted">{t('No live jobs right now.')}</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section className="card">
+          <h2>{t('Needs attention')}</h2>
+          {attention.slice(0, 5).map((j) => (
+            <div key={j.id} className="quote person" style={{ alignItems: 'flex-start' }}>
+              <span style={{ color: 'var(--red)' }}><Icon name="warning" /></span>
+              <div>
+                <Link href={`/jobs/${j.id}`}>{j.title}</Link>
+                <div className="muted small">{[j.stuck ? t('no tech 10+ min') : jobStatus(j.status), j.market, j.customer_name].filter(Boolean).join(' · ')}</div>
+              </div>
+            </div>
           ))}
-          {jobs.length === 0 && <tr><td colSpan={8} className="muted">{t('No jobs yet.')}</td></tr>}
-        </tbody>
-      </table>
-      <h2>{t('Technicians')}</h2>
-      <table>
-        <thead><tr><th>{t('Id')}</th><th>{t('Status')}</th><th>{t('Online')}</th><th>{t('Rating')}</th><th>{t('Jobs done')}</th></tr></thead>
-        <tbody>
-          {techs.map((tech) => (
-            <tr key={tech.id}>
-              <td className="muted">{tech.id.slice(0, 8)}</td>
-              <td><span className="pill">{techStatus(tech.status)}</span></td>
-              <td>{tech.is_online ? t('Yes') : t('No')}</td>
-              <td>{tech.rating_avg ?? t('New')}</td>
-              <td>{tech.jobs_completed}</td>
-            </tr>
+          {disputes.slice(0, 5).map((d) => (
+            <div key={d.id} className="quote person" style={{ alignItems: 'flex-start' }}>
+              <span style={{ color: '#1b4a7a' }}><Icon name="flag" /></span>
+              <div>
+                <Link href="/disputes">{d.job_title}</Link>
+                <div className="muted small">{t('Problem reported')} · {t(DISPUTE_REASONS[d.reason])}</div>
+              </div>
+            </div>
           ))}
-        </tbody>
-      </table>
+          {live && attention.length + disputes.length === 0 && <p className="muted">{t('All good. Nothing is waiting for you.')}</p>}
+        </section>
+      </div>
     </main>
-  );
-}
-
-/** "Repeat accounts" link, with how many possible repeat accounts are waiting for a look. */
-function RepeatLink() {
-  const [open, setOpen] = useState(0);
-  useEffect(() => {
-    api.admin.repeatAccountsOpen().then((r) => setOpen(r.open)).catch(() => {});
-  }, []);
-  return (
-    <Link href="/repeat-accounts">
-      {t('Repeat accounts')}
-      {open > 0 && <span className="pill" style={{ background: '#fdecec', color: '#c2410c', marginLeft: 4 }}>{open}</span>}
-    </Link>
   );
 }

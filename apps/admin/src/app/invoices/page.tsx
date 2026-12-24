@@ -1,15 +1,15 @@
 'use client';
 import { formatPrice, locale, renderInvoiceHtml, t, type InvoiceRow } from '@eze/client';
-import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { downloadCsv, Icon, PageHead, Pill, Search, Stat } from '@/lib/ui';
 
 const INVOICE_STATUS_TEXT: Record<string, string> = { issued: 'Issued', paid: 'Paid', void: 'Void' };
 
 type Row = InvoiceRow & { profiles: { full_name: string | null; email: string | null } | null };
 
 /**
- * Every invoice, searchable by customer or business, with the 70/30 split. Print opens the same invoice the customer
+ * Every invoice, searchable by customer or business, with the technician and Eze-Tech shares. Print opens the same invoice the customer
  * receives. Only admins see all invoices (enforced by database row-level security).
  */
 export default function InvoicesPage() {
@@ -46,47 +46,55 @@ export default function InvoicesPage() {
   const sum = (f: (r: Row) => number) => shown.reduce((a, r) => a + f(r), 0);
   const currency = shown[0]?.currency ?? 'cad';
 
+  const mixed = new Set(shown.map((r) => r.currency)).size > 1;
+  const dollars = (cents: number) => (cents / 100).toFixed(2);
+
+  function exportCsv() {
+    downloadCsv('eze-tech-invoices', [
+      [t('Number'), t('Date'), t('Billed to'), t('Contact'), t('Currency'), t('Subtotal'), t('Tax'), t('Total'), t('Technician'), 'Eze-Tech', t('Status')],
+      ...shown.map((r) => [r.number, new Date(r.issued_at).toLocaleDateString('en-CA'), r.bill_to.name, r.bill_to.contact, r.currency.toUpperCase(), dollars(r.subtotal_cents), dollars(r.tax_total_cents), dollars(r.total_cents), dollars(r.technician_payout_cents), dollars(r.platform_fee_cents), t(INVOICE_STATUS_TEXT[r.status] ?? r.status)]),
+    ]);
+  }
+
   return (
     <main>
-      <header>
-        <h1><span className="brand" />{t('Invoices')}</h1>
-        <Link href="/" style={{ marginRight: 90 }}>{t('Back to dashboard')}</Link>
-      </header>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search by customer, business, email or invoice number')} style={{ flex: 1 }} />
+      <PageHead title={t('Invoices')} sub={t('One invoice is made for each finished job')}>
+        <button className="ghost" disabled={!shown.length} onClick={exportCsv}><Icon name="upload" size={19} />{t('Export CSV')}</button>
+      </PageHead>
+      <div className="stats">
+        <Stat label={t('Sales')} value={formatPrice(sum((r) => r.subtotal_cents), currency)} note={t('{n} invoices, before tax', { n: shown.length })} />
+        <Stat label={t('Tax collected')} value={formatPrice(sum((r) => r.tax_total_cents), currency)} note={t('To send to the governments')} />
+        <Stat label={t('Technicians')} value={formatPrice(sum((r) => r.technician_payout_cents), currency)} note={t('Their share, before tax')} />
+        <Stat label="Eze-Tech" value={formatPrice(sum((r) => r.platform_fee_cents), currency)} note={t('Our share, before tax')} />
       </div>
-      <p className="muted">
-        {t('{n} invoices · Sales {sales} · Tax {tax} · Technicians {techs} · Eze-Tech {eze}', {
-          n: shown.length,
-          sales: formatPrice(sum((r) => r.subtotal_cents), currency),
-          tax: formatPrice(sum((r) => r.tax_total_cents), currency),
-          techs: formatPrice(sum((r) => r.technician_payout_cents), currency),
-          eze: formatPrice(sum((r) => r.platform_fee_cents), currency),
-        })}
-        {new Set(shown.map((r) => r.currency)).size > 1 ? ` ${t('(mixed currencies: filter by customer for exact totals)')}` : ''}
-      </p>
-      <table>
-        <thead>
-          <tr><th>{t('Number')}</th><th>{t('Date')}</th><th>{t('Billed to')}</th><th>{t('Subtotal')}</th><th>{t('Tax')}</th><th>{t('Total')}</th><th>{t('Tech 70%')}</th><th>{t('Eze-Tech 30%')}</th><th>{t('Status')}</th><th /></tr>
-        </thead>
-        <tbody>
-          {shown.map((r) => (
-            <tr key={r.id}>
-              <td>{r.number}</td>
-              <td>{new Date(r.issued_at).toLocaleDateString(locale())}</td>
-              <td>{r.bill_to.name}{r.bill_to.contact ? <span className="muted"> · {r.bill_to.contact}</span> : null}</td>
-              <td>{formatPrice(r.subtotal_cents, r.currency)}</td>
-              <td>{formatPrice(r.tax_total_cents, r.currency)}</td>
-              <td><strong>{formatPrice(r.total_cents, r.currency)}</strong></td>
-              <td>{formatPrice(r.technician_payout_cents, r.currency)}</td>
-              <td>{formatPrice(r.platform_fee_cents, r.currency)}</td>
-              <td><span className="pill">{t(INVOICE_STATUS_TEXT[r.status] ?? r.status)}</span></td>
-              <td><button onClick={() => print(r)}>{t('Print')}</button></td>
-            </tr>
-          ))}
-          {shown.length === 0 && <tr><td colSpan={10} className="muted">{t('No invoices yet.')}</td></tr>}
-        </tbody>
-      </table>
+      {mixed && <div className="warn"><Icon name="warning" />{t('(mixed currencies: filter by customer for exact totals)')}</div>}
+      <section className="card">
+        <div className="row"><Search value={q} onChange={setQ} placeholder={t('Search by customer, business, email or invoice number')} /></div>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr><th>{t('Number')}</th><th>{t('Date')}</th><th>{t('Billed to')}</th><th className="num">{t('Subtotal')}</th><th className="num">{t('Tax')}</th><th className="num">{t('Total')}</th><th className="num">{t('Technician')}</th><th className="num">Eze-Tech</th><th>{t('Status')}</th><th><span className="sr">{t('Print')}</span></th></tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.id}>
+                  <td style={{ whiteSpace: 'nowrap' }}><strong>{r.number}</strong></td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{new Date(r.issued_at).toLocaleDateString(locale(), { dateStyle: 'medium' })}</td>
+                  <td>{r.bill_to.name}{r.bill_to.contact ? <div className="muted small">{r.bill_to.contact}</div> : null}</td>
+                  <td className="num">{formatPrice(r.subtotal_cents, r.currency)}</td>
+                  <td className="num">{formatPrice(r.tax_total_cents, r.currency)}</td>
+                  <td className="num"><strong>{formatPrice(r.total_cents, r.currency)}</strong></td>
+                  <td className="num">{formatPrice(r.technician_payout_cents, r.currency)}</td>
+                  <td className="num">{formatPrice(r.platform_fee_cents, r.currency)}</td>
+                  <td><Pill tone={r.status === 'paid' ? 'green' : r.status === 'void' ? 'grey' : 'yellow'}>{t(INVOICE_STATUS_TEXT[r.status] ?? r.status)}</Pill></td>
+                  <td className="num"><button className="ghost slim" onClick={() => print(r)}>{t('Print')}</button></td>
+                </tr>
+              ))}
+              {shown.length === 0 && <tr><td colSpan={10} className="muted">{t('No invoices yet.')}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </main>
   );
 }

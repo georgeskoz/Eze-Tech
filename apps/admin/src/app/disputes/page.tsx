@@ -5,6 +5,8 @@ import { jobStatus } from '@/lib/lang';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { refreshCounts } from '@/lib/Shell';
+import { PageHead, Pill, Tabs, toneOf } from '@/lib/ui';
 
 const OUTCOMES: { value: DisputeOutcome; label: string }[] = [
   { value: 'refund_full', label: 'Full refund' },
@@ -42,22 +44,11 @@ export default function Disputes() {
 
   return (
     <main>
-      <header>
-        <h1><span className="brand" />{t('Problems reported')}</h1>
-        <Link href="/" style={{ marginRight: 90 }}>{t('Back to dashboard')}</Link>
-      </header>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        {(['open', 'resolved'] as const).map((x) => (
-          <button key={x} onClick={() => setTab(x)} style={{ background: tab === x ? 'var(--yellow)' : '#fff', border: '1px solid #ddd' }}>
-            {x === 'open' ? t('Waiting for a decision') : t('Resolved')}
-          </button>
-        ))}
-      </div>
-      {error && <p style={{ color: '#c2410c' }}>{error}</p>}
+      <PageHead title={t('Problems reported')} sub={t('Reports from customers and technicians, up to 14 days after a job')} />
+      <Tabs value={tab} onChange={setTab} options={[{ value: 'open', text: t('Waiting for a decision') }, { value: 'resolved', text: t('Resolved') }]} />
+      {error && <p className="error">{error}</p>}
       {rows?.length === 0 && <p className="muted">{t('Nothing here.')}</p>}
-      <div style={{ display: 'grid', gap: 14 }}>
-        {rows?.map((d) => <DisputeCard key={d.id} d={d} onDone={load} />)}
-      </div>
+      {rows?.map((d) => <DisputeCard key={d.id} d={d} onDone={load} />)}
     </main>
   );
 }
@@ -81,6 +72,7 @@ function DisputeCard({ d, onDone }: { d: AdminDispute; onDone: () => Promise<voi
     setBusy(true);
     try {
       await api.admin.resolveDispute(d.id, { outcome, refundCents, note: note.trim() });
+      refreshCounts();
       await onDone();
     } catch (e) {
       alert((e as Error).message);
@@ -89,41 +81,52 @@ function DisputeCard({ d, onDone }: { d: AdminDispute; onDone: () => Promise<voi
     }
   }
 
+  const problem = (
+    <section className="card">
+      <div className="between"><h2>{d.job_title}</h2><Link href={`/jobs/${d.job_id}`}>{t('Open job')}</Link></div>
+      <div className="row">
+        <Pill tone="red">{t(DISPUTE_REASONS[d.reason])}</Pill>
+        <Pill tone={toneOf(d.job_status)}>{jobStatus(d.job_status)}</Pill>
+        <Pill>{t('{amount} before tax', { amount: formatPrice(d.price_cents, d.currency) })}</Pill>
+      </div>
+      <div className="muted">{d.opener_role === 'customer' ? t('reported by the customer {name}', { name: d.opened_by_name ?? '' }) : t('reported by the technician {name}', { name: d.opened_by_name ?? '' })} · {new Date(d.created_at).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })}</div>
+      <div className="quote">“{d.details}”</div>
+    </section>
+  );
+
   return (
-    <section style={{ background: '#fff', borderRadius: 12, padding: 18, display: 'grid', gap: 8 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <strong><Link href={`/jobs/${d.job_id}`}>{d.job_title}</Link></strong>
-        <span className="muted">{new Date(d.created_at).toLocaleString(locale())}</span>
-      </div>
-      <div>
-        <span className="pill">{t(DISPUTE_REASONS[d.reason])}</span>{' '}
-        <span className="muted">{d.opener_role === 'customer' ? t('reported by the customer {name}', { name: d.opened_by_name ?? '' }) : t('reported by the technician {name}', { name: d.opened_by_name ?? '' })} · {jobStatus(d.job_status)} · {formatPrice(d.price_cents, d.currency)}</span>
-      </div>
-      <div>“{d.details}”</div>
-      {d.status === 'resolved' ? (
-        <div className="muted">
-          {t(OUTCOMES.find((o) => o.value === d.outcome)?.label ?? '')}
-          {d.refund_cents ? ` · ${t('{amount} before tax', { amount: formatPrice(d.refund_cents, d.currency) })} (${t(REFUND_TEXT[d.refund_status] ?? d.refund_status)})` : ''}
-          {d.refund_error ? ` · ${d.refund_error}` : ''}
-          {' · '}{t('by {name}', { name: d.resolved_by_name ?? t('admin') })}: {d.resolution_note}
-        </div>
-      ) : (
-        <div style={{ display: 'grid', gap: 8 }}>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+    <div className="split">
+      {problem}
+      <section className="card">
+        <h2>{t('Decision')}</h2>
+        {d.status === 'resolved' ? (
+          <>
+            <div className="row"><Pill tone="green">{t(OUTCOMES.find((o) => o.value === d.outcome)?.label ?? '')}</Pill></div>
+            {d.refund_cents ? <div>{t('{amount} before tax', { amount: formatPrice(d.refund_cents, d.currency) })} ({t(REFUND_TEXT[d.refund_status] ?? d.refund_status)})</div> : null}
+            {d.refund_error ? <div className="error">{d.refund_error}</div> : null}
+            <div className="quote">{d.resolution_note}</div>
+            <div className="muted small">{t('by {name}', { name: d.resolved_by_name ?? t('admin') })}</div>
+          </>
+        ) : (
+          <>
             {OUTCOMES.map((o) => (
-              <label key={o.value} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                <input type="radio" name={`o-${d.id}`} checked={outcome === o.value} onChange={() => setOutcome(o.value)} /> {t(o.label)}
+              <label key={o.value} className="choice">
+                <input type="radio" name={`o-${d.id}`} checked={outcome === o.value} onChange={() => setOutcome(o.value)} />
+                {t(o.label)}{o.value === 'refund_full' ? ` · ${formatPrice(d.price_cents, d.currency)}` : ''}
               </label>
             ))}
             {outcome === 'refund_partial' && (
-              <input type="number" min={1} step="0.01" placeholder={t('Amount before tax ({currency})', { currency: d.currency.toUpperCase() })} value={amount} onChange={(e) => setAmount(e.target.value)} style={{ width: 160 }} />
+              <label className="field">{t('Amount before tax ({currency})', { currency: d.currency.toUpperCase() })}
+                <input type="number" min={1} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              </label>
             )}
-          </div>
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder={t('Decision note (the customer and technician see this)')}
-            style={{ font: 'inherit', padding: 10, borderRadius: 10, border: '1px solid #ddd' }} />
-          <div><button disabled={busy} onClick={resolve}>{t('Resolve')}</button></div>
-        </div>
-      )}
-    </section>
+            <label className="field">{t('Decision note (the customer and technician see this)')}
+              <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} />
+            </label>
+            <button disabled={busy} onClick={resolve}>{t('Resolve')}</button>
+          </>
+        )}
+      </section>
+    </div>
   );
 }
