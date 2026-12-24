@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, BackHandler, Text, View } from 'react-native';
 import { COUNTRIES, type Country } from '@/lib/regions';
 import { api } from '@/lib/supabase';
-import { type LatLng, TileMap } from '@/lib/TileMap';
 import { Body, Button, Card, Choice, Field, Hero, Icon, Page, Select, Steps, TopBar, UI } from '@/lib/ui';
 
 type Kind = 'personal' | 'business';
@@ -32,7 +31,6 @@ export default function SignUp() {
   const [street, setStreet] = useState('');
   const [unit, setUnit] = useState('');
   const [postal, setPostal] = useState('');
-  const [here, setHere] = useState<LatLng | null>(null);
   const [busy, setBusy] = useState(false);
 
   // Prefill the address with where the phone is now (the customer can change everything).
@@ -42,7 +40,6 @@ export default function SignUp() {
       if (!perm.granted) return;
       const pos = await Location.getLastKnownPositionAsync();
       if (!pos) return;
-      setHere({ lat: pos.coords.latitude, lng: pos.coords.longitude });
       const [p] = await Location.reverseGeocodeAsync(pos.coords);
       const c = COUNTRIES.find((x) => x.code === p?.isoCountryCode);
       if (!p || !c) return;
@@ -164,8 +161,7 @@ export default function SignUp() {
 
       {step === 2 && (
         <>
-          {here ? <TileMap pins={[{ ...here, icon: isBusiness ? 'business' : 'home', label: t('You are here') }]} style={{ height: 160, borderRadius: 20 }} />
-            : <Hero icon="location-outline" title={isBusiness ? t('Business address') : t('Home address')} subtitle={t('Saved so you can book in one tap. You can add more addresses later.')} />}
+          <Hero icon="location-outline" title={isBusiness ? t('Business address') : t('Home address')} subtitle={t('Saved so you can book in one tap. You can add more addresses later.')} />
           <Select label={t('Country')} value={country?.code ?? null} options={COUNTRIES.map((c) => ({ value: c.code, text: name(c) }))}
             onChange={(code) => {
               if (code === country?.code) return;
