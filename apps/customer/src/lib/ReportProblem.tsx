@@ -1,5 +1,5 @@
-import type { Dispute, DisputeReason } from '@eze/client';
-import { DISPUTE_REASONS, formatPrice, t } from '@eze/client';
+import type { Dispute, DisputeReason, JobKind } from '@eze/client';
+import { DISPUTE_REASONS, formatPrice, PACKAGE_PROBLEMS, REPAIR_PROBLEMS, t } from '@eze/client';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { api } from '@/lib/supabase';
@@ -13,7 +13,7 @@ const OUTCOME_TEXT: Record<string, string> = {
 };
 
 /** "Report a problem" after a job ends (up to 14 days), and the status of earlier reports. */
-export function ReportProblem({ jobId, currency }: { jobId: string; currency: string }) {
+export function ReportProblem({ jobId, currency, kind = 'service' }: { jobId: string; currency: string; kind?: JobKind }) {
   const [reports, setReports] = useState<Dispute[]>([]);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<DisputeReason | null>(null);
@@ -62,7 +62,7 @@ export function ReportProblem({ jobId, currency }: { jobId: string; currency: st
       {open && (
         <View style={{ gap: 12 }}>
           <SectionLabel>{t('What went wrong?')}</SectionLabel>
-          {(Object.keys(DISPUTE_REASONS) as DisputeReason[]).map((k) => (
+          {(kind === 'package' ? PACKAGE_PROBLEMS : REPAIR_PROBLEMS).map((k) => (
             <Choice key={k} label={t(DISPUTE_REASONS[k])} selected={reason === k} onPress={() => setReason(k)} />
           ))}
           <Field label={t('Tell us more')} value={details} onChangeText={setDetails} placeholder={t('Tell us what happened')} multiline maxLength={2000} style={{ minHeight: 90 }} />

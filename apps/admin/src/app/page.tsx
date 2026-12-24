@@ -84,6 +84,7 @@ export default function AdminHome() {
         <h1><span className="brand" />{t('Eze Tech Admin')}</h1>
         <span style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginRight: 90 }}>
           <Link href="/jobs">{t('Jobs')}</Link>
+          <Link href="/packages">{t('Packages')}</Link>
           <Link href="/customers">{t('Customers')}</Link>
           <Link href="/disputes">{t('Problems')}</Link>
           <Link href="/payments">{t('Payments')}</Link>

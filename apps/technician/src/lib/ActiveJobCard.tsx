@@ -2,7 +2,8 @@ import type { ActiveJob, JobStatus } from '@eze/client';
 import { BRAND, formatPrice, locale, t } from '@eze/client';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Linking, Platform, Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
+import { openMaps } from '@/lib/openMaps';
 import { api } from '@/lib/supabase';
 import { Body, Button } from '@/lib/ui';
 
@@ -29,15 +30,6 @@ const STATUS_TEXT: Partial<Record<JobStatus, string>> = {
   in_progress: 'Working',
   pending_completion: 'Waiting for the customer to confirm',
 };
-
-function openMaps(job: ActiveJob) {
-  if (job.lat == null || job.lng == null) return;
-  const label = encodeURIComponent(job.address_text ?? job.title);
-  const url = Platform.OS === 'ios'
-    ? `http://maps.apple.com/?daddr=${job.lat},${job.lng}&q=${label}`
-    : `https://www.google.com/maps/dir/?api=1&destination=${job.lat},${job.lng}`;
-  void Linking.openURL(url);
-}
 
 export function ActiveJobCard({ job, onChange, detail }: { job: ActiveJob; onChange: () => void; detail?: boolean }) {
   const [busy, setBusy] = useState(false);
@@ -83,7 +75,7 @@ export function ActiveJobCard({ job, onChange, detail }: { job: ActiveJob; onCha
       )}
       <Body>{t('You earn {amount}, paid through the app. Never accept cash.', { amount: formatPrice(job.payout_cents, job.currency) })}</Body>
       {job.delivery_mode === 'onsite' && ['accepted', 'en_route'].includes(job.status) && (
-        <Button label={t('Directions')} variant="secondary" onPress={() => openMaps(job)} />
+        <Button label={t('Directions')} variant="secondary" onPress={() => job.lat != null && job.lng != null && openMaps(job.lat, job.lng, job.address_text ?? job.title)} />
       )}
       <Button
         label={t('Message {name}', { name: job.customer_first_name ?? t('the customer') })}

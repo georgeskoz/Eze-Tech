@@ -1,9 +1,15 @@
 import type { DeliveryMode, JobStatus, MatchMode } from '@eze/shared';
 import type { InvoiceRow } from './invoice.js';
 import { i18n, locale, t } from './i18n.js';
+import type {
+  AdminCourierRow, AdminPackage, AdminPackageRow, AdminPackagesView, CourierPackage, CourierSetup, CustomerPackage, NewPackage, OfferedPackage, PackageConfig, PackageQuote,
+  PackageRateInput, PackageSetup, PackageSettings, PackageSpot,
+} from './packages.js';
+import type { PackageFailReason, PackageRefuseReason, PackageSize } from '@eze/shared';
 export type { DeliveryMode, JobStatus, MatchMode } from '@eze/shared';
 export * from './invoice.js';
 export * from './i18n.js';
+export * from './packages.js';
 
 /** Brand colours carried over from the 2019 apps. */
 export const BRAND = {
@@ -73,11 +79,15 @@ export interface Organization {
   can_request: boolean;
 }
 
+/** A repair, or a package to deliver. */
+export type JobKind = 'service' | 'package';
+
 export const formatPrice = (cents: number | null | undefined, currency = 'cad') =>
   cents == null ? '' : new Intl.NumberFormat(locale(), { style: 'currency', currency: currency.toUpperCase(), maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
 
 export interface Job {
   id: string;
+  kind?: JobKind;
   status: JobStatus;
   match_mode: MatchMode;
   delivery_mode: DeliveryMode;
@@ -109,6 +119,7 @@ export interface Tracking {
 /** The technician's job in progress. */
 export interface ActiveJob {
   id: string;
+  kind?: JobKind;
   status: JobStatus;
   title: string;
   description: string | null;
@@ -250,6 +261,7 @@ export interface TechnicianStats {
 /** A row of the technician's My jobs list. transfer_status 'done' = payout sent. */
 export interface TechnicianJobRow {
   id: string;
+  kind?: JobKind;
   status: JobStatus;
   title: string;
   delivery_mode: DeliveryMode;
@@ -320,6 +332,9 @@ export interface ServiceIssue {
 /** One row of the customer's My jobs list. */
 export interface MyJob {
   id: string;
+  kind?: JobKind;
+  /** Packages only: where it goes. */
+  dropoff_address?: string | null;
   status: JobStatus;
   title: string;
   delivery_mode: DeliveryMode;
@@ -350,6 +365,9 @@ export interface TechnicianPublicProfile {
 
 export interface CurrentOffer {
   id: string;
+  kind?: JobKind;
+  /** Set when the offer is a package delivery. */
+  package?: OfferedPackage | null;
   job_id: string;
   expires_at: string;
   eta_minutes: number | null;
@@ -380,6 +398,7 @@ export interface ChatThread {
 export type AdminJobsView = 'active' | 'attention' | 'all';
 export interface AdminJobRow {
   id: string;
+  kind?: JobKind;
   title: string;
   status: JobStatus;
   delivery_mode: DeliveryMode;
@@ -470,8 +489,14 @@ export const DISPUTE_REASONS = {
   no_show: 'Nobody showed up / customer was not there',
   behaviour: 'Unprofessional behaviour',
   other: 'Something else',
+  not_received: 'The package never arrived',
+  late: 'It arrived very late',
+  prohibited_item: 'The package had something not allowed',
 } as const;
 export type DisputeReason = keyof typeof DISPUTE_REASONS;
+/** Reasons a customer can pick, for a repair and for a package. */
+export const REPAIR_PROBLEMS: DisputeReason[] = ['not_fixed', 'damage', 'overcharged', 'no_show', 'behaviour', 'other'];
+export const PACKAGE_PROBLEMS: DisputeReason[] = ['not_received', 'damage', 'late', 'overcharged', 'behaviour', 'other'];
 export type DisputeOutcome = 'refund_full' | 'refund_partial' | 'no_refund' | 'other';
 export interface Dispute {
   id: string;
@@ -655,6 +680,28 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       messages: (id: string, after?: number) => call<ChatThread>('GET', `/jobs/${id}/messages${after ? `?after=${after}` : ''}`),
       sendMessage: (id: string, body: string) => call<ChatMessage>('POST', `/jobs/${id}/messages`, { body }),
     },
+    packages: {
+      /** Can packages be sent from here, from what price, and under which rules. */
+      config: (where: { lat: number; lng: number; countryCode?: string }) =>
+        call<PackageConfig>('GET', `/packages/config?lat=${where.lat}&lng=${where.lng}${where.countryCode ? `&country=${where.countryCode}` : ''}`),
+      quote: (input: { pickup: PackageSpot; dropoff: PackageSpot; size: PackageSize; weightKg: number }) => call<PackageQuote>('POST', '/packages/quote', input),
+      /** Saves a draft; then hold the card and jobs.submit, like a repair. */
+      create: (input: NewPackage) => call<CustomerPackage>('POST', '/packages', input),
+      get: (id: string) => call<CustomerPackage>('GET', `/packages/${id}`),
+      newPin: (id: string) => call<CustomerPackage>('POST', `/packages/${id}/new-pin`),
+      leaveAtDoor: (id: string) => call<CustomerPackage>('POST', `/packages/${id}/leave-at-door`),
+    },
+    courier: {
+      setup: () => call<CourierSetup>('GET', '/couriers/me'),
+      setOffers: (offers: boolean, termsVersion?: string) => call<CourierSetup>('PUT', '/couriers/me', { offers, termsVersion }),
+      package: (id: string) => call<CourierPackage>('GET', `/packages/${id}`),
+      pickedUp: (id: string, photoPath: string) => call<CourierPackage>('POST', `/packages/${id}/pickup`, { photoPath, checked: true }),
+      refuse: (id: string, reason: PackageRefuseReason, note?: string) => call<CourierPackage>('POST', `/packages/${id}/refuse`, { reason, note }),
+      atDropoff: (id: string) => call<CourierPackage>('POST', `/packages/${id}/at-dropoff`),
+      deliver: (id: string, input: { pin?: string; receivedBy?: string; photoPath?: string; lat?: number; lng?: number }) => call<CourierPackage>('POST', `/packages/${id}/deliver`, input),
+      fail: (id: string, input: { reason: PackageFailReason; note?: string; photoPath?: string }) => call<CourierPackage>('POST', `/packages/${id}/fail`, input),
+      returned: (id: string, input: { photoPath: string; lat?: number; lng?: number }) => call<CourierPackage>('POST', `/packages/${id}/returned`, input),
+    },
     me: {
       get: () => call<MyProfile>('GET', '/me'),
       update: (input: { fullName?: string; locale?: 'en' | 'fr' }) => call<MyProfile>('PUT', '/me', input),
@@ -724,6 +771,14 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       customers: (q?: string) => call<AdminCustomerRow[]>('GET', `/admin/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`),
       payments: (view: 'attention' | 'all' = 'attention') => call<AdminPaymentRow[]>('GET', `/admin/payments?view=${view}`),
       retryPayments: () => call<{ released: number; captured: number; paid: number; refunded: number }>('POST', '/admin/payments/retry'),
+      packages: (view: AdminPackagesView = 'active') => call<AdminPackageRow[]>('GET', `/admin/packages?view=${view}`),
+      package: (id: string) => call<AdminPackage>('GET', `/packages/${id}`),
+      closePackage: (id: string, outcome: 'delivered' | 'returned' | 'cancelled', note: string) => call<AdminPackage>('POST', `/admin/packages/${id}/close`, { outcome, note }),
+      packageSetup: () => call<PackageSetup>('GET', '/admin/package-setup'),
+      savePackageSettings: (input: PackageSettings) => call<PackageSetup>('PUT', '/admin/package-setup', input),
+      savePackageRate: (marketId: string, input: PackageRateInput) => call<PackageSetup>('PUT', `/admin/package-rates/${marketId}`, input),
+      couriers: () => call<AdminCourierRow[]>('GET', '/admin/couriers'),
+      decideCourier: (id: string, approve: boolean, note?: string) => call<{ id: string; approved: boolean }>('POST', `/admin/couriers/${id}`, { approve, note }),
       blockCustomer: (id: string, blocked: boolean, note?: string) =>
         call<{ id: string; is_blocked: boolean }>('POST', `/admin/customers/${id}/block`, { blocked, note }),
     },

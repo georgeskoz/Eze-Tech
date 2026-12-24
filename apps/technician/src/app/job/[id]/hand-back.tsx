@@ -41,8 +41,8 @@ export default function HandBack() {
       footer={<Button label={t('Hand the job back')} variant="danger" icon="return-up-back" disabled={!reason || (reason === 'other' && note.trim().length < 3)} busy={busy} onPress={send} />}
     >
       <Stack.Screen options={{ title: t("I can't do this job") }} />
-      <Hero icon="return-up-back-outline" title={t("Why can't you do it?")} subtitle={t('The job goes to the next available technician. The customer is told right away.')} />
-      {HANDBACK_REASONS.map((r) => (
+      <Hero icon="return-up-back-outline" title={t("Why can't you do it?")} subtitle={job?.kind === 'package' ? t('The delivery goes to the next available courier. The customer is told right away.') : t('The job goes to the next available technician. The customer is told right away.')} />
+      {HANDBACK_REASONS.filter((r) => job?.kind !== 'package' || (r.value !== 'cant_fix' && r.value !== 'not_my_skills')).map((r) => (
         <Choice key={r.value} label={t(r.label)} selected={reason === r.value} onPress={() => setReason(r.value)} />
       ))}
       <Field

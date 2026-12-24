@@ -588,7 +588,8 @@ describe.skipIf(!url)('API', () => {
     expect(seen.body[0]).toMatchObject({ outcome: 'refund_partial', resolution_note: 'Half refunded; technician will return for free.' });
     // a new report can be opened after the first is resolved
     await request(s).post(`/jobs/${jobId}/disputes`).set(await auth('tech')).send({ reason: 'other', details: 'Customer was not home at first.' }).expect(201);
-    expect((await request(s).get('/admin/disputes?status=resolved').set(await auth('admin')).expect(200)).body).toHaveLength(1);
+    const resolved = await request(s).get('/admin/disputes?status=resolved').set(await auth('admin')).expect(200);
+    expect(resolved.body.filter((d: { job_id: string }) => d.job_id === jobId)).toHaveLength(1);
   });
 
   it('my account: name, saved addresses, and deleting the account erases personal details but keeps job records', async () => {

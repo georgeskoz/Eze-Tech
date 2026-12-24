@@ -5,6 +5,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, Switch, Text, View } from 'react-native';
 import { ActiveJobCard } from '@/lib/ActiveJobCard';
+import { ActivePackageCard, PackageOffer } from '@/lib/PackageCards';
 import { registerForPush } from '@/lib/push';
 import { api, supabase } from '@/lib/supabase';
 import { useCountdown } from '@/lib/useCountdown';
@@ -76,8 +77,9 @@ export default function Home() {
     };
   }, [loadOffer, loadJob]);
 
+  // Compare with the clock: on the first render of a new ring the countdown still reads 0.
   useEffect(() => {
-    if (offer && secondsLeft === 0) setOffer(null);
+    if (offer && secondsLeft === 0 && new Date(offer.expires_at).getTime() <= Date.now()) setOffer(null);
   }, [offer, secondsLeft]);
 
   async function startSharingLocation() {
@@ -175,14 +177,18 @@ export default function Home() {
       {offer && (
         <View style={{ backgroundColor: UI.yellow, borderRadius: 18, padding: 18, gap: 10 }}>
           <Text style={{ fontSize: 44, fontWeight: '800', textAlign: 'center' }}>{secondsLeft}s</Text>
-          <Text style={{ fontSize: 20, fontWeight: '700' }}>{offer.title}</Text>
-          {offer.description ? <Body>{offer.description}</Body> : null}
-          {offer.ai_summary ? <Body muted>{t('AI summary: {text}', { text: offer.ai_summary })}</Body> : null}
-          <Body>
-            {offer.delivery_mode === 'remote'
-              ? t('Remote support')
-              : `${t('{n} min away', { n: offer.eta_minutes ?? '?' })}${offer.distance_m != null ? ` · ${(offer.distance_m / 1000).toFixed(1)} km` : ''}`}
-          </Body>
+          {offer.package ? <PackageOffer offer={offer} /> : (
+            <>
+              <Text style={{ fontSize: 20, fontWeight: '700' }}>{offer.title}</Text>
+              {offer.description ? <Body>{offer.description}</Body> : null}
+              {offer.ai_summary ? <Body muted>{t('AI summary: {text}', { text: offer.ai_summary })}</Body> : null}
+              <Body>
+                {offer.delivery_mode === 'remote'
+                  ? t('Remote support')
+                  : `${t('{n} min away', { n: offer.eta_minutes ?? '?' })}${offer.distance_m != null ? ` · ${(offer.distance_m / 1000).toFixed(1)} km` : ''}`}
+              </Body>
+            </>
+          )}
           <Text style={{ fontSize: 22, fontWeight: '800' }}>{t('You earn {amount}', { amount: formatPrice(offer.payout_cents, offer.currency) })}</Text>
           <Body>{t('Paid to you through the app. Customers pay by card only; never accept cash.')}</Body>
           <Button label={t('Accept')} onPress={() => respond(true)} busy={busy} variant="green" icon="checkmark" />
@@ -193,7 +199,7 @@ export default function Home() {
       {job && (
         <>
           <Subtitle>{t('Job in progress')}</Subtitle>
-          <ActiveJobCard job={job} onChange={() => void loadJob()} />
+          {job.kind === 'package' ? <ActivePackageCard job={job} /> : <ActiveJobCard job={job} onChange={() => void loadJob()} />}
         </>
       )}
 
