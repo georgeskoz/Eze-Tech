@@ -2,9 +2,9 @@ import type { TechnicianJobRow } from '@eze/client';
 import { formatPrice, locale, t } from '@eze/client';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { api } from '@/lib/supabase';
-import { Badge, Chip, Hero, UI } from '@/lib/ui';
+import { Badge, Hero, Page, Segments, Stat, TopBar, UI } from '@/lib/ui';
 
 const SHORT_TEXT: Record<string, string> = {
   accepted: 'Accepted',
@@ -40,12 +40,8 @@ export default function Jobs() {
 
   const date = (s: string | null) => (s ? new Date(s).toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) : '');
   return (
-    <ScrollView style={{ backgroundColor: UI.background }} contentContainerStyle={{ padding: 20, gap: 12, paddingBottom: 40 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load(view)} />}>
-      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-        <Chip label={t('Active')} selected={view === 'active'} onPress={() => setView('active')} />
-        <Chip label={t('Done')} selected={view === 'done'} onPress={() => setView('done')} />
-        <Chip label={t('Cancelled')} selected={view === 'cancelled'} onPress={() => setView('cancelled')} />
-      </View>
+    <Page tab refresh={{ busy: loading, run: () => void load(view) }} top={<TopBar title={t('My jobs')} back={false} />}>
+      <Segments value={view} onChange={setView} options={[{ value: 'active', text: t('Active') }, { value: 'done', text: t('Done') }, { value: 'cancelled', text: t('Cancelled') }]} />
       {rows && rows.length === 0 && (
         <Hero icon="briefcase-outline" title={view === 'active' ? t('No job in progress') : view === 'done' ? t('No finished jobs yet.') : t('No cancelled jobs')} subtitle={view === 'active' ? t('Go online on Home to start receiving requests.') : undefined} />
       )}
@@ -54,22 +50,23 @@ export default function Jobs() {
           key={j.id}
           accessibilityRole="button"
           onPress={() => router.push({ pathname: '/job/[id]', params: { id: j.id } })}
-          style={({ pressed }) => ({ backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1, borderColor: UI.line, padding: 16, gap: 8, opacity: pressed ? 0.85 : 1 })}
+          style={({ pressed }) => ({ backgroundColor: UI.surface, borderRadius: 20, borderWidth: 1, borderColor: UI.line, padding: 16, gap: 10, opacity: pressed ? 0.85 : 1 })}
         >
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
             <Text style={{ flex: 1, fontSize: 17, fontWeight: '800', color: UI.ink }}>{j.title}</Text>
-            <Text style={{ fontSize: 16, fontWeight: '700', color: UI.ink }}>{formatPrice(j.payout_cents, j.currency)}</Text>
+            <View style={{ flexShrink: 1 }}><Badge label={t(SHORT_TEXT[j.status] ?? j.status)} tone={view === 'cancelled' ? 'muted' : view === 'active' ? 'yellow' : 'green'} /></View>
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <Badge label={t(SHORT_TEXT[j.status] ?? j.status)} tone={view === 'cancelled' ? 'muted' : view === 'active' ? 'yellow' : 'green'} />
-            <Text style={{ color: UI.muted }}>
-              {date(j.completed_at ?? j.created_at)} · {j.delivery_mode === 'remote' ? t('Remote') : t('On site')}
-              {j.customer_first_name ? ` · ${j.customer_first_name}` : ''}
-            </Text>
-            {j.rating != null && <Text style={{ color: '#E0A800' }}>{'★'.repeat(j.rating)}</Text>}
+          <Text style={{ color: UI.muted }}>
+            {j.customer_first_name ?? t('Customer')}
+            {j.rating != null ? <Text style={{ color: '#E0A800' }}>{`  ${'★'.repeat(j.rating)}`}</Text> : null}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Stat label={t('Date')} value={date(j.completed_at ?? j.created_at)} />
+            <Stat label={t('Visit')} value={j.delivery_mode === 'remote' ? t('Remote') : t('On site')} />
+            <Stat label={t('You earn')} value={formatPrice(j.payout_cents, j.currency)} />
           </View>
         </Pressable>
       ))}
-    </ScrollView>
+    </Page>
   );
 }

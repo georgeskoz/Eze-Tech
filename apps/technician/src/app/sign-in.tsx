@@ -1,13 +1,10 @@
 import { t } from '@eze/client';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Alert, BackHandler, Pressable, Text, TextInput, View } from 'react-native';
 import { prettyPhone, toE164 } from '@/lib/phone';
 import { supabase } from '@/lib/supabase';
-import { BrandPanel, MarkBadge } from '@/lib/brand';
-import { Body, Button, Field, Icon, Page, UI } from '@/lib/ui';
+import { Body, Button, Card, Field, NightHead, Hero, Icon, Page, TopBar, UI } from '@/lib/ui';
 
 /** Sign up or sign in with a mobile number and a one-time text code (Supabase Auth + Twilio Verify). */
 export default function SignIn() {
@@ -18,7 +15,6 @@ export default function SignIn() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(0);
-  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -61,85 +57,91 @@ export default function SignIn() {
     // On success the app moves on by itself.
   }
 
-  const header = (title: string, subtitle: string) => (
-    <View style={{ marginHorizontal: -22, marginTop: -22 }}>
-      <StatusBar style="light" />
-      <BrandPanel minHeight={0}>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('Back')} onPress={() => (sentTo ? setSentTo(null) : router.canGoBack() ? router.back() : router.replace('/welcome'))}
-          style={{ alignSelf: 'flex-start', padding: 6, marginTop: insets.top + 6 }}>
-          <Icon name="arrow-back" size={26} color="#fff" />
-        </Pressable>
-        <View style={{ alignItems: 'center', gap: 12, paddingTop: 4 }}>
-          <MarkBadge size={84} />
-          <Text style={{ fontSize: 26, fontWeight: '800', color: '#fff', textAlign: 'center' }}>{title}</Text>
-          <Text style={{ fontSize: 16, color: 'rgba(255,255,255,0.8)', textAlign: 'center', lineHeight: 22 }}>{subtitle}</Text>
-        </View>
-      </BrandPanel>
-    </View>
+  const link = (label: string, onPress: () => void, off = false) => (
+    <Pressable accessibilityRole="button" onPress={onPress} disabled={off} style={{ paddingVertical: 10 }}>
+      <Text style={{ fontSize: 15, color: off ? UI.muted : UI.forest, fontWeight: off ? '400' : '700' }}>{label}</Text>
+    </Pressable>
   );
 
   if (!sentTo) {
+    const leave = () => (router.canGoBack() ? router.back() : router.replace('/welcome'));
     return (
-      <Page header footer={<Button label={t('Send me a code')} icon="chatbubble-ellipses-outline" onPress={sendCode} busy={busy} disabled={phone.replace(/\D/g, '').length < 10} />}>
-        {header(signup ? t('Create your technician account') : t('Welcome back'), t("Enter your mobile number. We'll text you a 6-digit code. No password needed."))}
-        {signup && (
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 }}>
-            {[t('Phone'), t('Profile'), t('Documents'), t('Review')].map((label, i) => (
-              <View key={label} style={{ alignItems: 'center', gap: 4, flex: 1 }}>
-                <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: i === 0 ? UI.green : UI.line, alignItems: 'center', justifyContent: 'center' }}>
-                  <Text style={{ color: i === 0 ? '#fff' : UI.muted, fontWeight: '800' }}>{i + 1}</Text>
-                </View>
-                <Text style={{ fontSize: 12, color: i === 0 ? UI.ink : UI.muted, fontWeight: '600' }}>{label}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-        <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-          <View style={{ backgroundColor: UI.surface, borderWidth: 1, borderColor: UI.line, borderRadius: 14, paddingVertical: 15, paddingHorizontal: 14 }}>
-            <Text style={{ fontSize: 17, fontWeight: '700' }}>🇨🇦 +1</Text>
+      <Page
+        bleed={!signup}
+        top={
+          signup ? <TopBar title={t('Registration')} subtitle={t('First, your phone')} onBack={leave} />
+          : <NightHead title={t('Welcome back')} subtitle={t('Sign in to see your jobs and earnings.')} onBack={leave} />
+        }
+      >
+        {signup ? <Hero icon="call-outline" title={t('Enter your phone number')} subtitle={t("We'll text you a code to confirm it's yours.")} /> : null}
+        <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-end' }}>
+          <View accessible accessibilityLabel={t('Country code +1, Canada and USA')} style={{ justifyContent: 'center', minHeight: 54, backgroundColor: UI.surface, borderWidth: 1, borderColor: UI.line, borderRadius: 14, paddingHorizontal: 18 }}>
+            <Text style={{ fontSize: 17, fontWeight: '700', color: UI.ink }}>+1</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Field value={phone} onChangeText={setPhone} placeholder="613 555 0100" keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" autoFocus
-              accessibilityLabel={t('Mobile number')} onSubmitEditing={sendCode} />
+            <Field label={t('Mobile number')} value={phone} onChangeText={setPhone} placeholder="613 555 0100" keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" autoFocus={signup} onSubmitEditing={sendCode} style={{ minHeight: 54 }} />
           </View>
         </View>
-        <Body muted>{t('Canada and USA numbers. Message and data rates may apply.')}</Body>
-        {signup && <Body muted>{t('Already used this number with us? Same steps: you will go straight to your account.')}</Body>}
-        <Pressable onPress={() => router.replace({ pathname: '/sign-in', params: { mode: signup ? 'signin' : 'signup' } })} style={{ alignSelf: 'center', padding: 8 }}>
-          <Text style={{ color: UI.greenDark, fontWeight: '700' }}>{signup ? t('Already have an account? Sign in') : t('New here? Sign up')}</Text>
-        </Pressable>
+        <Button label={t('Send code')} onPress={sendCode} busy={busy} disabled={phone.replace(/\D/g, '').length < 10} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 6 }}>
+          <Text style={{ fontSize: 15, color: UI.muted }}>{signup ? t('Already have an account?') : t('New to Eze-Tech Pro?')}</Text>
+          {link(signup ? t('Sign in') : t('Register'), () => router.replace({ pathname: '/sign-in', params: { mode: signup ? 'signin' : 'signup' } }))}
+        </View>
+        <Body muted center>{t('Canada and USA numbers. Message and data rates may apply.')}</Body>
       </Page>
     );
   }
 
   return (
-    <Page header footer={<Button label={signup ? t('Create my account') : t('Sign in')} onPress={() => verify()} busy={busy} disabled={code.length < 6} />}>
-      {header(t('Enter the code'), t('We sent a 6-digit code to {phone}.', { phone: prettyPhone(sentTo) }))}
-      <TextInput
+    <Page top={<TopBar title={t('Check your texts')} onBack={() => setSentTo(null)} />}>
+      <Body>{t('We sent a 6-digit code to {phone}. Enter it below.', { phone: prettyPhone(sentTo) })}</Body>
+      <CodeBoxes
         value={code}
-        onChangeText={(v) => {
-          const c = v.replace(/\D/g, '').slice(0, 6);
+        onChange={(c) => {
           setCode(c);
           if (c.length === 6) void verify(c);
         }}
+      />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 16 }}>
+        {link(wait > 0 ? t('Resend code in {time}', { time: `0:${String(wait).padStart(2, '0')}` }) : t('Resend code'), sendCode, wait > 0 || busy)}
+        {link(t('Change number'), () => setSentTo(null))}
+      </View>
+      <Card style={{ flexDirection: 'row', gap: 14, borderRadius: 20 }}>
+        <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: UI.mint, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="lock-closed-outline" color={UI.forest} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ fontSize: 16, fontWeight: '700', color: UI.ink }}>{t('No password to remember')}</Text>
+          <Text style={{ fontSize: 15, lineHeight: 21, color: UI.muted }}>{t('Each time you sign in, we text you a new code. Never share it with anyone, a customer included.')}</Text>
+        </View>
+      </Card>
+      <Button label={t('Continue')} onPress={() => verify()} busy={busy} disabled={code.length < 6} />
+    </Page>
+  );
+}
+
+/** Six boxes for the code. One see-through text box lies over them, so typing, pasting and the phone's code autofill all work. */
+function CodeBoxes({ value, onChange }: { value: string; onChange: (code: string) => void }) {
+  return (
+    <View>
+      <View style={{ flexDirection: 'row', gap: 9 }} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+        {Array.from({ length: 6 }, (_, i) => (
+          <View key={i} style={{ flex: 1, height: 66, borderRadius: 16, borderWidth: i === value.length ? 2 : 1, borderColor: i === value.length ? UI.forest : UI.line, backgroundColor: UI.surface, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontSize: 28, fontWeight: '800', color: UI.ink }}>{value[i] ?? ''}</Text>
+          </View>
+        ))}
+      </View>
+      <TextInput
+        value={value}
+        onChangeText={(v) => onChange(v.replace(/\D/g, '').slice(0, 6))}
         keyboardType="number-pad"
         autoComplete="one-time-code"
         textContentType="oneTimeCode"
         autoFocus
-        maxLength={6}
+        caretHidden
         accessibilityLabel={t('6-digit code')}
-        placeholder="••••••"
-        placeholderTextColor={UI.line}
-        style={{ fontSize: 34, letterSpacing: 14, textAlign: 'center', fontWeight: '800', backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1, borderColor: UI.line, paddingVertical: 16, color: UI.ink }}
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, color: 'transparent', backgroundColor: 'transparent', fontSize: 16 }}
       />
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Pressable onPress={() => setSentTo(null)} style={{ padding: 8 }}>
-          <Text style={{ color: UI.greenDark, fontWeight: '700' }}>{t('Change number')}</Text>
-        </Pressable>
-        <Pressable onPress={sendCode} disabled={wait > 0 || busy} style={{ padding: 8 }}>
-          <Text style={{ color: wait > 0 ? UI.muted : UI.greenDark, fontWeight: '700' }}>{wait > 0 ? t('Resend in {n}s', { n: wait }) : t('Resend code')}</Text>
-        </Pressable>
-      </View>
-    </Page>
+    </View>
   );
 }

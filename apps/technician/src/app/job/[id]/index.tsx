@@ -1,11 +1,11 @@
 import type { TechnicianJobDetail } from '@eze/client';
 import { COMPLETION_OUTCOMES, formatPrice, locale, t } from '@eze/client';
-import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 import { ActiveJobCard } from '@/lib/ActiveJobCard';
 import { api } from '@/lib/supabase';
-import { Badge, Body, Button, Card, Field, Icon, MoneyRow, Page, Stars, Subtitle, UI } from '@/lib/ui';
+import { Avatar, Body, Button, Card, Field, Icon, MoneyRow, Page, SectionLabel, Stars, Stat, Subtitle, TopBar, UI } from '@/lib/ui';
 
 const ACTIVE = ['accepted', 'en_route', 'arrived', 'in_progress', 'pending_completion'];
 const DONE = ['completed', 'paid', 'reviewed'];
@@ -50,51 +50,60 @@ export default function JobDetail() {
   const load = useCallback(() => api.technician.job(id).then(setJob).catch((e) => Alert.alert(t('Error'), e.message)), [id]);
   useFocusEffect(useCallback(() => void load(), [load]));
 
-  if (!job) return <Page header><ActivityIndicator color={UI.green} /></Page>;
+  if (!job) return <Page top={<TopBar title={t('Job details')} />}><ActivityIndicator color={UI.green} /></Page>;
   const name = job.customer_first_name || t('the customer');
   const outcome = COMPLETION_OUTCOMES.find((o) => o.value === job.completion_outcome);
   const when = (s: string | null) => (s ? new Date(s).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
   return (
-    <Page header>
-      <Stack.Screen options={{ title: t('Job details') }} />
+    <Page top={<TopBar title={t('Job details')} subtitle={job.title} />}>
       {ACTIVE.includes(job.status) && <ActiveJobCard job={job} detail onChange={() => void load()} />}
 
-      <Card>
-        <Text style={{ fontSize: 20, fontWeight: '800', color: UI.ink }}>{job.title}</Text>
-        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-          <Badge label={job.delivery_mode === 'remote' ? t('Remote support') : t('On-site visit')} tone="green" />
-          <Badge label={when(job.accepted_at ?? job.created_at)} />
+      <Card style={{ borderRadius: 20 }}>
+        {!ACTIVE.includes(job.status) && <Text style={{ fontSize: 20, fontWeight: '800', color: UI.ink }}>{job.title}</Text>}
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Stat label={t('Visit')} value={job.delivery_mode === 'remote' ? t('Remote') : t('On site')} />
+          <Stat label={job.accepted_at ? t('Accepted') : t('Date')} value={when(job.accepted_at ?? job.created_at)} />
         </View>
         {job.issues.length > 0 && (
-          <View style={{ gap: 6 }}>
-            <Text style={{ fontWeight: '700', color: UI.ink }}>{t('What the customer ticked')}</Text>
+          <>
+            <SectionLabel>{t('What the customer ticked')}</SectionLabel>
             {job.issues.map((i) => (
-              <View key={i} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-                <Icon name="checkmark-circle" size={18} color={UI.greenDark} />
-                <Text style={{ flex: 1, color: UI.ink }}>{i}</Text>
+              <View key={i} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                <Icon name="warning-outline" size={20} color={UI.danger} />
+                <Text style={{ flex: 1, fontSize: 16, color: UI.ink }}>{i}</Text>
               </View>
             ))}
-          </View>
+          </>
         )}
         {job.description ? (
           <>
-            <Text style={{ fontWeight: '700', color: UI.ink }}>{t('Notes from the customer')}</Text>
+            <SectionLabel>{t('Notes from the customer')}</SectionLabel>
             <Body>{job.description}</Body>
           </>
         ) : null}
         {job.ai_summary ? <Body muted>{t('AI summary: {text}', { text: job.ai_summary })}</Body> : null}
       </Card>
 
-      <Subtitle>{t('Customer')}</Subtitle>
-      <Card>
-        <Text style={{ fontSize: 17, fontWeight: '700', color: UI.ink }}>{job.business_name ? t('{name} at {business}', { name, business: job.business_name }) : name}</Text>
-        <Body muted>{t('{n} jobs done on Eze Tech', { n: job.customer_jobs })}</Body>
-        {job.customer_rating != null && <Stars avg={job.customer_rating} />}
-        {job.delivery_mode === 'onsite' && job.address_text ? <Body>{job.address_text}</Body> : null}
+      <Card style={{ borderRadius: 20 }}>
+        <SectionLabel>{t('Customer')}</SectionLabel>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <Avatar name={job.customer_first_name} size={48} soft />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ fontSize: 17, fontWeight: '700', color: UI.ink }}>{job.business_name ? t('{name} at {business}', { name, business: job.business_name }) : name}</Text>
+            <Text style={{ color: UI.muted }}>{t('{n} jobs done on Eze Tech', { n: job.customer_jobs })}</Text>
+            {job.customer_rating != null && <Stars avg={job.customer_rating} />}
+          </View>
+        </View>
+        {!ACTIVE.includes(job.status) && job.delivery_mode === 'onsite' && job.address_text ? (
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Icon name="location-outline" size={20} color={UI.forest} />
+            <View style={{ flex: 1 }}><Body>{job.address_text}</Body></View>
+          </View>
+        ) : null}
       </Card>
 
-      <Subtitle>{t('Your pay')}</Subtitle>
-      <Card>
+      <Card style={{ borderRadius: 20 }}>
+        <SectionLabel>{t('Your pay')}</SectionLabel>
         <MoneyRow label={t('You earn (70% before tax)')} amount={formatPrice(job.payout_cents, job.currency)} bold />
         {DONE.includes(job.status) && (
           <Body muted>{job.transfer_status === 'done' ? t('Sent to your payout account.') : t('Waiting for payout.')}</Body>

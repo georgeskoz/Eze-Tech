@@ -72,10 +72,10 @@ export function DocumentList({ profile, onChange }: { profile: TechnicianProfile
         const required = isRequired(kind);
         const ok = files.some((d) => d.status !== 'rejected');
         return (
-          <View key={kind} style={{ backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1, borderColor: ok ? UI.green : UI.line, padding: 14, gap: 10 }}>
+          <View key={kind} style={{ backgroundColor: UI.surface, borderRadius: 20, borderWidth: 1, borderColor: ok ? UI.green : UI.line, padding: 14, gap: 10 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: ok ? UI.greenSoft : UI.yellowSoft, alignItems: 'center', justifyContent: 'center' }}>
-                <Icon name={ok ? 'checkmark-circle' : ICONS[kind]} size={24} color={ok ? UI.greenDark : UI.ink} />
+              <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: UI.mint, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name={ok ? 'checkmark-circle' : ICONS[kind]} size={24} color={UI.forest} />
               </View>
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={{ fontSize: 16, fontWeight: '700', color: UI.ink }}>{docLabel(kind)}</Text>
@@ -152,7 +152,7 @@ export function DocumentList({ profile, onChange }: { profile: TechnicianProfile
                     }
                     style={({ pressed }) => ({
                       flex: 1, gap: 4, alignItems: 'center', justifyContent: 'center', paddingVertical: 10, paddingHorizontal: 4, borderRadius: 12, minHeight: 64,
-                      backgroundColor: source === 'camera' ? UI.yellow : UI.background, borderWidth: 1, borderColor: source === 'camera' ? UI.yellow : UI.line,
+                      backgroundColor: source === 'camera' ? UI.mint : UI.background, borderWidth: 1, borderColor: source === 'camera' ? UI.forest : UI.line,
                       opacity: pressed || (busy && busy !== key) ? 0.6 : 1,
                     })}
                   >
