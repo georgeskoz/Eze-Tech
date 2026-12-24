@@ -1,4 +1,4 @@
-import type { ChatMessage, JobKind } from '@eze/client';
+import type { ChatMessage } from '@eze/client';
 import { locale, t } from '@eze/client';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -9,7 +9,7 @@ import { Avatar, Body, Field, Icon, SectionLabel, TopBar, UI, useKeyboardSpace }
 
 /** Chat with the other person on a job. New messages arrive every few seconds while the screen is open, and by push otherwise. */
 export default function ChatScreen() {
-  const { id, name, kind } = useLocalSearchParams<{ id: string; name?: string; kind?: JobKind }>();
+  const { id, name } = useLocalSearchParams<{ id: string; name?: string }>();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [canSend, setCanSend] = useState(false);
   const [text, setText] = useState('');
@@ -53,7 +53,7 @@ export default function ChatScreen() {
   return (
     <View ref={box} onLayout={onLayout} style={{ flex: 1, backgroundColor: UI.surface, paddingTop: insets.top, paddingBottom: Math.max(space, insets.bottom) }}>
       <View style={{ borderBottomWidth: 1, borderBottomColor: UI.line }}>
-        <TopBar title={name || t('Chat')} subtitle={kind === 'package' ? t('Your courier') : t('Your technician')} middle={<Avatar name={name} size={48} soft />} />
+        <TopBar title={name || t('Chat')} subtitle={t('Your technician')} middle={<Avatar name={name} size={48} soft />} />
       </View>
       <FlatList
         ref={list}

@@ -22,8 +22,6 @@ import { PaymentsService } from './payments/payments.service.js';
 import { stripeGatewayFromEnv } from './payments/gateway.js';
 import { RepeatAccountsController } from './accounts/repeat-accounts.controller.js';
 import { RepeatAccountsService } from './accounts/repeat-accounts.service.js';
-import { AdminPackagesController, CouriersController, PackagesController, TrackController } from './packages/packages.controller.js';
-import { PackagesService } from './packages/packages.service.js';
 
 @Controller('health')
 class HealthController {
@@ -37,8 +35,7 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, CatalogController, JobsController, OffersController, TechniciansController, InvoicesController, LegalController, OrganizationsController, DevicesController, AssistController, AdminController, DisputesController, MeController, PaymentsController, RepeatAccountsController,
-    PackagesController, CouriersController, AdminPackagesController, TrackController],
+  controllers: [HealthController, CatalogController, JobsController, OffersController, TechniciansController, InvoicesController, LegalController, OrganizationsController, DevicesController, AssistController, AdminController, DisputesController, MeController, PaymentsController, RepeatAccountsController],
   providers: [
     { provide: SQL, useFactory: () => createSql() },
     { provide: DISPATCH_CONFIG, useFactory: () => dispatchConfigFromEnv() },
@@ -50,7 +47,6 @@ class HealthController {
     PaymentsService,
     RepeatAccountsService,
     JobsService,
-    PackagesService,
     LegalService,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],

@@ -11,9 +11,6 @@ export interface JobRow {
   customer_id: string;
   assigned_technician_id: string | null;
   status: JobStatus;
-  /** service = a repair, package = a delivery (details in package_deliveries). */
-  kind: 'service' | 'package';
-  tip_cents: number;
   match_mode: 'auto' | 'customer_pick';
   delivery_mode: 'onsite' | 'remote';
   service_id: string | null;
@@ -97,7 +94,7 @@ export class JobsService {
 
   private async load(id: string): Promise<JobRow> {
     const [job] = await this.sql<JobRow[]>`
-      select id, kind, tip_cents, customer_id, assigned_technician_id, status, match_mode, delivery_mode, service_id, price_cents, currency,
+      select id, customer_id, assigned_technician_id, status, match_mode, delivery_mode, service_id, price_cents, currency,
              payment_status, title, description, category_id,
              required_skill_ids, address_text, extensions.st_y(location::extensions.geometry) as lat,
              extensions.st_x(location::extensions.geometry) as lng, offer_attempts,
@@ -146,8 +143,7 @@ export class JobsService {
   /** The customer's requests, newest first, with the technician's name once one is assigned. */
   async mine(user: AuthUser) {
     return this.sql`
-      select j.id, j.kind, j.status, j.title, j.delivery_mode, j.price_cents, j.currency, j.created_at, j.updated_at,
-             (select d.dropoff_address from public.package_deliveries d where d.job_id = j.id) as dropoff_address,
+      select j.id, j.status, j.title, j.delivery_mode, j.price_cents, j.currency, j.created_at, j.updated_at,
              p.full_name as technician_name,
              exists (select 1 from public.reviews r where r.job_id = j.id) as has_review
       from public.jobs j left join public.profiles p on p.id = j.assigned_technician_id
@@ -393,8 +389,6 @@ export class JobsService {
     this.assertParty(job, user);
     const role = user.role === 'admin' ? 'admin' : job.customer_id === user.id ? 'customer' : 'technician';
     if (to === 'cancelled') throw new BadRequestException('Use the cancel endpoint');
-    // From the pickup on, a package moves with proof (photo, PIN) through the package endpoints.
-    if (job.kind === 'package' && to !== 'en_route' && to !== 'arrived') throw new ForbiddenException('Use the package steps for this delivery');
     if (!canTransition(job.status, to, role)) throw new ForbiddenException(`Can't move job from ${job.status} to ${to}`);
     // Remote support has no drive: accepted goes straight to in_progress. On-site jobs go through en_route/arrived.
     if (job.status === 'accepted' && to === 'in_progress' && job.delivery_mode !== 'remote') {

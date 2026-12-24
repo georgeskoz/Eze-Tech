@@ -104,7 +104,6 @@ export default function Profile() {
           subtitle={[profile.offers_onsite ? t('On-site, up to {n} km', { n: profile.service_radius_km }) : null, profile.offers_remote ? t('Remote support') : null].filter(Boolean).join(' · ')}
           onPress={() => edit('work')}
         />
-        <ListRow icon="cube-outline" title={t('Package deliveries')} subtitle={t('Earn more between repairs')} onPress={() => router.push('/deliveries')} />
         <ListRow icon="construct-outline" title={t('Skills')} subtitle={t('{n} skills chosen', { n: profile.skills.length })} onPress={() => edit('skills')} />
         <ListRow
           icon="folder-open-outline"

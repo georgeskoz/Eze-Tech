@@ -120,8 +120,6 @@ export default function JobScreen() {
 
   const refresh = useCallback(async () => {
     const j = await api.jobs.get(id);
-    // Packages have their own screen (old notifications and receipts still point here).
-    if (j.kind === 'package') return router.replace({ pathname: '/package/[id]', params: { id } });
     setJob(j);
     if (j.status === 'searching' && j.match_mode === 'customer_pick') setCandidates(await api.jobs.candidates(id));
     else setCandidates([]);

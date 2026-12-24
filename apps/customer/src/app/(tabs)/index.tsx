@@ -108,23 +108,6 @@ export default function Home() {
         {failed && !catalog ? <Button label={t('Try again')} icon="refresh" variant="secondary" onPress={loadCatalog} /> : null}
         {!catalog && !failed && (loading || !whereError) ? <ActivityIndicator color={UI.green} style={{ marginTop: 40 }} /> : null}
 
-        {catalog?.market ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/send')}
-            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 20, backgroundColor: UI.yellow, opacity: pressed ? 0.85 : 1 })}
-          >
-            <View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: UI.forest, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="cube-outline" size={24} color={UI.yellow} />
-            </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ fontSize: 17, fontWeight: '800', color: UI.ink }}>{t('Send a package')}</Text>
-              <Text style={{ fontSize: 14, color: UI.ink }}>{t('Picked up and delivered across town today')}</Text>
-            </View>
-            <Icon name="chevron-forward" size={20} />
-          </Pressable>
-        ) : null}
-
         {categories.length > 0 ? (
           <>
             <Card>

@@ -18,7 +18,6 @@ const SHORT_TEXT: Record<string, string> = {
   cancelled: 'Cancelled',
   expired: 'Expired',
 };
-const PACKAGE_TEXT: Record<string, string> = { en_route: 'Going to the pickup', arrived: 'At the pickup', in_progress: 'Package on board', completed: 'Finished' };
 type View3 = 'active' | 'done' | 'cancelled';
 
 /** My jobs (old "My jobs"): in progress, done, cancelled. Tap a job for all its details. */
@@ -54,17 +53,17 @@ export default function Jobs() {
         <Pressable
           key={j.id}
           accessibilityRole="button"
-          onPress={() => router.push(j.kind === 'package' ? { pathname: '/package/[id]', params: { id: j.id } } : { pathname: '/job/[id]', params: { id: j.id } })}
+          onPress={() => router.push({ pathname: '/job/[id]', params: { id: j.id } })}
           style={({ pressed }) => ({ backgroundColor: UI.surface, borderRadius: UI.radius, borderWidth: 1, borderColor: UI.line, padding: 16, gap: 8, opacity: pressed ? 0.85 : 1 })}
         >
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}>
-            <Text style={{ flex: 1, fontSize: 17, fontWeight: '800', color: UI.ink }}>{j.kind === 'package' ? t('Package delivery') : j.title}</Text>
+            <Text style={{ flex: 1, fontSize: 17, fontWeight: '800', color: UI.ink }}>{j.title}</Text>
             <Text style={{ fontSize: 16, fontWeight: '700', color: UI.ink }}>{formatPrice(j.payout_cents, j.currency)}</Text>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <Badge label={t((j.kind === 'package' ? PACKAGE_TEXT[j.status] : undefined) ?? SHORT_TEXT[j.status] ?? j.status)} tone={view === 'cancelled' ? 'muted' : view === 'active' ? 'yellow' : 'green'} />
+            <Badge label={t(SHORT_TEXT[j.status] ?? j.status)} tone={view === 'cancelled' ? 'muted' : view === 'active' ? 'yellow' : 'green'} />
             <Text style={{ color: UI.muted }}>
-              {date(j.completed_at ?? j.created_at)} · {j.kind === 'package' ? t('Package') : j.delivery_mode === 'remote' ? t('Remote') : t('On site')}
+              {date(j.completed_at ?? j.created_at)} · {j.delivery_mode === 'remote' ? t('Remote') : t('On site')}
               {j.customer_first_name ? ` · ${j.customer_first_name}` : ''}
             </Text>
             {j.rating != null && <Text style={{ color: '#E0A800' }}>{'★'.repeat(j.rating)}</Text>}
