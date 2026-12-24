@@ -1,11 +1,11 @@
 import type { Organization, SavedAddress } from '@eze/client';
-import { t } from '@eze/client';
+import { formatPrice, t } from '@eze/client';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Switch, View } from 'react-native';
-import { booking, useBooking } from '@/lib/booking';
+import { Alert, Switch, Text, View } from 'react-native';
+import { booking, trail, useBooking } from '@/lib/booking';
 import { api } from '@/lib/supabase';
-import { Body, Chip, Field, Page, Steps, Subtitle, Title, Button } from '@/lib/ui';
+import { Body, Button, Card, Chip, Choice, Field, Icon, Page, placeIcon, SectionLabel, StepCard, TopBar, UI } from '@/lib/ui';
 
 /** Step 4: on site or remote, the address (here, a saved one, or typed), notes for the technician, and for whom. */
 export default function Details() {
@@ -31,9 +31,32 @@ export default function Details() {
   }
 
   return (
-    <Page header footer={<Button label={t('Next')} icon="arrow-forward" onPress={next} />}>
-      <Steps current={3} total={5} label={t('Step {n} of {total}', { n: 4, total: 5 })} />
-      <Title>{t('Where and how')}</Title>
+    <Page
+      top={<TopBar title={t('Visit details')} subtitle={trail(b)} />}
+      footer={
+        <>
+          {b.service ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Body muted>{t('Held on your card, plus tax')}</Body>
+              <Text style={{ fontSize: 22, fontWeight: '800', color: UI.ink }}>{formatPrice(b.service.priceCents, b.service.currency)}</Text>
+            </View>
+          ) : null}
+          <Button label={t('Continue')} onPress={next} />
+        </>
+      }
+    >
+      <StepCard step={4} tags={[b.category?.name, b.service?.name]} />
+      {b.aiSummary ? (
+        <Card style={{ borderColor: UI.green, borderWidth: 1.5 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: UI.green, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="sparkles" size={15} color="#fff" />
+            </View>
+            <Text style={{ fontSize: 16, fontWeight: '700', color: UI.ink }}>{t('Eze filled this in for you')}</Text>
+          </View>
+          <Body>{b.aiSummary}</Body>
+        </Card>
+      ) : null}
       {modes.length > 1 && (
         <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
           <Chip icon="home-outline" label={t('Come to me')} selected={b.mode === 'onsite'} onPress={() => booking.set({ mode: 'onsite' })} />
@@ -44,24 +67,20 @@ export default function Details() {
         <Body muted>{t('The technician connects to your computer over the internet. No visit needed.')}</Body>
       ) : (
         <>
-          <Subtitle>{t('Where should the technician go?')}</Subtitle>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            <Chip icon="navigate-outline" label={t('Here')} selected={b.placeId === null} onPress={() => booking.set({ placeId: null })} />
-            {saved.map((a) => (
-              <Chip key={a.id} icon="bookmark-outline" label={a.label ?? a.address_text} selected={b.placeId === a.id} onPress={() => booking.set({ placeId: a.id })} />
-            ))}
-          </View>
+          <SectionLabel>{t('Where should the technician go?')}</SectionLabel>
+          {saved.map((a) => (
+            <Choice key={a.id} icon={placeIcon(a.label)} label={a.label ?? a.address_text} detail={a.label ? a.address_text : undefined} selected={b.placeId === a.id} onPress={() => booking.set({ placeId: a.id })} />
+          ))}
+          <Choice icon="navigate-outline" label={t('Here')} detail={b.addressText || b.where?.city || undefined} selected={b.placeId === null} onPress={() => booking.set({ placeId: null })} />
           {b.placeId === null ? (
             <Field value={b.addressText} onChangeText={(addressText) => booking.set({ addressText })} placeholder={t('Address, apartment or buzzer')} autoComplete="street-address" />
-          ) : (
-            <Body muted>{saved.find((a) => a.id === b.placeId)?.address_text}</Body>
-          )}
+          ) : null}
         </>
       )}
       <Field label={t('Notes for the technician')} value={b.notes} onChangeText={(notes) => booking.set({ notes })} placeholder={t('Anything the technician should know')} multiline maxLength={2000} />
       {orgs.length > 0 && (
         <>
-          <Subtitle>{t('Who is this for?')}</Subtitle>
+          <SectionLabel>{t('Who is this for?')}</SectionLabel>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <Chip label={t('For me')} selected={b.forOrg === null} onPress={() => booking.set({ forOrg: null })} />
             {orgs.map((o) => (
@@ -72,7 +91,7 @@ export default function Details() {
       )}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <View style={{ flex: 1 }}><Body>{t('Match me with the best technician automatically')}</Body></View>
-        <Switch value={b.autoMatch} onValueChange={(autoMatch) => booking.set({ autoMatch })} />
+        <Switch trackColor={{ true: UI.green, false: UI.line }} thumbColor="#fff" accessibilityLabel={t('Match me with the best technician automatically')} value={b.autoMatch} onValueChange={(autoMatch) => booking.set({ autoMatch })} />
       </View>
     </Page>
   );

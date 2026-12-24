@@ -45,10 +45,10 @@ export function LanguagePicker() {
       onPress={() => void setLang(value)}
       style={{
         paddingVertical: 10, paddingHorizontal: 16, borderRadius: 99, borderWidth: 1,
-        borderColor: lang === value ? BRAND.green : '#E5E5E0', backgroundColor: lang === value ? '#EEF5EC' : BRAND.surface,
+        borderColor: lang === value ? '#1E5A3A' : '#E1E8E2', backgroundColor: lang === value ? '#1E5A3A' : BRAND.surface,
       }}
     >
-      <Text>{label}</Text>
+      <Text style={{ fontWeight: '700', color: lang === value ? '#fff' : BRAND.ink }}>{label}</Text>
     </Pressable>
   );
   return (

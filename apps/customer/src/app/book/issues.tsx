@@ -2,9 +2,9 @@ import { t } from '@eze/client';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator } from 'react-native';
-import { booking, useBooking } from '@/lib/booking';
+import { booking, trail, useBooking } from '@/lib/booking';
 import { api } from '@/lib/supabase';
-import { Body, Button, Choice, Field, Page, Steps, Title, UI } from '@/lib/ui';
+import { Body, Button, Choice, Field, Page, SectionLabel, StepCard, TopBar, UI } from '@/lib/ui';
 
 /** Step 2: "What's going on?" Tick one or more issues (or type something else). */
 export default function Issues() {
@@ -33,10 +33,10 @@ export default function Issues() {
   const ready = b.issueIds.length > 0 || (other && b.otherIssue.trim().length > 2) || (!loading && b.issues.length === 0);
 
   return (
-    <Page header footer={<Button label={t('Next')} icon="arrow-forward" disabled={!ready} onPress={next} />}>
-      <Steps current={1} total={5} label={t('Step {n} of {total}', { n: 2, total: 5 })} />
-      <Title>{t("What's going on?")}</Title>
-      <Body muted>{b.service ? t('{service}: tick everything that applies.', { service: b.service.name }) : ''}</Body>
+    <Page top={<TopBar title={t('Select issues')} subtitle={trail(b)} />} footer={<Button label={t('Continue')} disabled={!ready} onPress={next} />}>
+      <StepCard step={2} tags={[b.category?.name, b.service?.name]} />
+      <SectionLabel>{t("What's going on?")}</SectionLabel>
+      <Body muted>{t('Tick everything that applies.')}</Body>
       {loading && <ActivityIndicator color={UI.green} />}
       {b.issues.map((i) => (
         <Choice key={i.id} multi label={i.name} selected={b.issueIds.includes(i.id)} onPress={() => toggle(i.id)} />

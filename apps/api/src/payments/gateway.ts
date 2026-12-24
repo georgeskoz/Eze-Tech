@@ -16,7 +16,8 @@ export interface PaymentGateway {
   getIntent(id: string): Promise<{ id: string; status: string; amountCapturable: number; chargeId: string | null; clientSecret: string | null }>;
   /** Stripe's fingerprint of the card behind a hold (same card = same fingerprint), for repeat-account checks. */
   cardFingerprint(intentId: string): Promise<string | null>;
-  capture(id: string, idempotencyKey: string): Promise<{ status: string; chargeId: string | null }>;
+  /** Charge a hold. With an amount, only that much is charged and the rest of the hold is released. */
+  capture(id: string, idempotencyKey: string, amount?: number): Promise<{ status: string; chargeId: string | null }>;
   cancelHold(id: string): Promise<void>;
   transfer(input: { amount: number; currency: string; destination: string; sourceCharge: string; jobId: string; idempotencyKey: string }): Promise<{ id: string }>;
   reverseTransfer(transferId: string, amount: number, idempotencyKey: string): Promise<void>;
@@ -86,8 +87,8 @@ export class StripeGateway implements PaymentGateway {
     return typeof pm === 'object' && pm ? (pm.card?.fingerprint ?? null) : null;
   }
 
-  async capture(id: string, idempotencyKey: string) {
-    const pi = await this.stripe.paymentIntents.capture(id, {}, { idempotencyKey });
+  async capture(id: string, idempotencyKey: string, amount?: number) {
+    const pi = await this.stripe.paymentIntents.capture(id, amount == null ? {} : { amount_to_capture: amount }, { idempotencyKey });
     const charge = typeof pi.latest_charge === 'string' ? pi.latest_charge : (pi.latest_charge?.id ?? null);
     return { status: pi.status, chargeId: charge };
   }

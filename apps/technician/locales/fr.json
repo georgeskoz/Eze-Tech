@@ -2,5 +2,5 @@
   "NSLocationWhenInUseUsageDescription": "Eze Tech Pro utilise votre position quand vous êtes en ligne pour vous envoyer des contrats près de vous et montrer votre heure d’arrivée aux clients.",
   "NSLocationAlwaysAndWhenInUseUsageDescription": "Eze Tech Pro utilise votre position quand vous êtes en ligne, même appli fermée, pour que les clients près de vous puissent vous joindre et voir votre heure d’arrivée.",
   "NSLocationAlwaysUsageDescription": "Eze Tech Pro utilise votre position quand vous êtes en ligne, même appli fermée, pour que les clients près de vous puissent vous joindre et voir votre heure d’arrivée.",
-  "NSCameraUsageDescription": "Eze Tech Pro utilise votre caméra pour prendre votre égoportrait de profil et photographier vos documents (pièce d’identité, vérification policière, diplôme, CV)."
+  "NSCameraUsageDescription": "Eze Tech Pro utilise votre caméra pour prendre votre égoportrait de profil et photographier vos documents (pièce d’identité, vérification policière, diplôme, CV) et les colis que vous ramassez et livrez."
 }

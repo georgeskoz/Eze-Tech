@@ -1,6 +1,6 @@
 import type { TechnicianJobDetail } from '@eze/client';
 import { COMPLETION_OUTCOMES, formatPrice, locale, t } from '@eze/client';
-import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Redirect, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 import { ActiveJobCard } from '@/lib/ActiveJobCard';
@@ -50,6 +50,7 @@ export default function JobDetail() {
   const load = useCallback(() => api.technician.job(id).then(setJob).catch((e) => Alert.alert(t('Error'), e.message)), [id]);
   useFocusEffect(useCallback(() => void load(), [load]));
 
+  if (job?.kind === 'package') return <Redirect href={{ pathname: '/package/[id]', params: { id } }} />;
   if (!job) return <Page header><ActivityIndicator color={UI.green} /></Page>;
   const name = job.customer_first_name || t('the customer');
   const outcome = COMPLETION_OUTCOMES.find((o) => o.value === job.completion_outcome);

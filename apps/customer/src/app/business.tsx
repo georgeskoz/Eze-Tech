@@ -1,10 +1,9 @@
 import type { Organization } from '@eze/client';
-import { BRAND, t } from '@eze/client';
-import { Stack } from 'expo-router';
+import { t } from '@eze/client';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { api } from '@/lib/supabase';
-import { Body, Button, Field, Page, Title } from '@/lib/ui';
+import { Body, Button, Card, Field, Icon, Page, SectionLabel, TopBar, UI } from '@/lib/ui';
 
 /**
  * Business account: register a company and add the contact people who can request support for it.
@@ -52,17 +51,24 @@ export default function Business() {
   }
 
   return (
-    <Page header>
-      <Stack.Screen options={{ title: t('Business account') }} />
+    <Page top={<TopBar title={t('Business account')} subtitle={owned?.legal_name} />}>
       {orgs.map((o) => (
-        <View key={o.id} style={{ backgroundColor: BRAND.surface, borderRadius: 12, padding: 14 }}>
-          <Text style={{ fontSize: 17, fontWeight: '600' }}>{o.legal_name}</Text>
-          <Text style={{ color: BRAND.muted }}>{o.role === 'owner' ? t('You manage this business') : t('You can request support for this business')}</Text>
-        </View>
+        <Card key={o.id}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+            <View style={{ width: 54, height: 54, borderRadius: 16, backgroundColor: UI.yellow, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="business-outline" size={26} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ fontSize: 19, fontWeight: '800', color: UI.ink }}>{o.legal_name}</Text>
+              <Text style={{ fontSize: 15, color: UI.muted }}>{o.role === 'owner' ? t('You manage this business') : t('You can request support for this business')}</Text>
+            </View>
+          </View>
+          {o.role === 'owner' ? <Body>{t('Your contacts can request support. Invoices go to the business, not to the person who booked.')}</Body> : null}
+        </Card>
       ))}
       {!owned && (
         <>
-          <Title>{t('Register your business')}</Title>
+          <SectionLabel>{t('Register your business')}</SectionLabel>
           <Field value={legalName} onChangeText={setLegalName} placeholder={t('Business legal name')} />
           <Field value={billingEmail} onChangeText={setBillingEmail} placeholder={t('Billing email (invoices)')} keyboardType="email-address" autoCapitalize="none" />
           <Field value={gst} onChangeText={setGst} placeholder={t('GST/HST number (optional)')} />
@@ -72,11 +78,12 @@ export default function Business() {
       )}
       {owned && (
         <>
-          <Title>{t('Add a contact person')}</Title>
-          <Body muted>{t('Contacts can request support for {name}. Invoices go to the business.', { name: owned.legal_name })}</Body>
-          <Field value={contactName} onChangeText={setContactName} placeholder={t('Name')} />
-          <Field value={contactEmail} onChangeText={setContactEmail} placeholder={t('Email')} keyboardType="email-address" autoCapitalize="none" />
-          <Button label={t('Add contact')} onPress={addContact} busy={busy} />
+          <SectionLabel>{t('Add a contact person')}</SectionLabel>
+          <Card>
+            <Field label={t('Name')} value={contactName} onChangeText={setContactName} />
+            <Field label={t('Email')} value={contactEmail} onChangeText={setContactEmail} keyboardType="email-address" autoCapitalize="none" />
+          </Card>
+          <Button icon="add" label={t('Add contact')} onPress={addContact} busy={busy} />
         </>
       )}
     </Page>
