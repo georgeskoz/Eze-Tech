@@ -31,7 +31,7 @@ export default function AskEze() {
 
   return (
     <Page tab header>
-      <Hero icon="sparkles" tone="green" title={t('Not sure what you need?')} subtitle={t('Tell us what is wrong and get simple fixes to try before you book.')} />
+      <Hero icon="sparkles" title={t('Not sure what you need?')} subtitle={t('Tell us what is wrong and get simple fixes to try before you book.')} />
       {catalog?.market ? (
         <AiHelper where={where} onBook={bookFromAi} />
       ) : (

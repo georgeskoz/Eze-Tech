@@ -1,13 +1,19 @@
 import type { LegalDocument } from '@eze/client';
-import { BRAND, i18n, t } from '@eze/client';
-import { router, Stack } from 'expo-router';
+import { i18n, t } from '@eze/client';
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Pressable, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, Text, View } from 'react-native';
 import { unregisterPush } from '@/lib/push';
 import { api, supabase } from '@/lib/supabase';
-import { Body, Button, Screen, Title } from '@/lib/ui';
+import { Body, Button, Card, Icon, type IconName, ListRow, Page, TopBar, UI } from '@/lib/ui';
 
 const AUDIENCE = 'customer' as const;
+
+const IN_SHORT: { icon: IconName; text: string }[] = [
+  { icon: 'card-outline', text: 'You pay by card in the app. Never pay a technician in cash.' },
+  { icon: 'pricetag-outline', text: 'You see the price before you book. Tax is added on top.' },
+  { icon: 'time-outline', text: 'Cancelling is free until a technician accepts.' },
+];
 
 /** Terms of service and privacy policy. Must be accepted before using the app; acceptance is recorded with the version. */
 export default function Terms() {
@@ -32,22 +38,34 @@ export default function Terms() {
   }
 
   return (
-    <Screen>
-      <Stack.Screen options={{ title: t('Terms & privacy'), headerBackVisible: false }} />
-      <Title>{t('Before you start')}</Title>
-      <Body muted>{t('Please read and accept these documents.')}</Body>
+    <Page
+      top={<TopBar title={t('Before you start')} subtitle={t('Terms & privacy')} back={false} />}
+      footer={
+        <>
+          <Button label={t('Accept and continue')} onPress={accept} busy={busy} disabled={!agreed || docs.length === 0} />
+          <Button label={t('Sign out')} variant="ghost" onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
+        </>
+      }
+    >
+      <Body muted>{t('Please read and accept these documents to use Eze-Tech.')}</Body>
       {docs.map((d) => (
-        <Pressable key={d.id} onPress={() => d.url && Linking.openURL(d.url)} style={{ backgroundColor: BRAND.surface, borderRadius: 12, padding: 14 }}>
-          <Text style={{ fontSize: 16, fontWeight: '600', color: BRAND.green }}>{d.title}</Text>
-          <Text style={{ color: BRAND.muted }}>{t('Version {version} · tap to read', { version: d.version })}</Text>
-        </Pressable>
+        <Card key={d.id} style={{ padding: 0, borderRadius: 20, overflow: 'hidden' }}>
+          <ListRow icon="document-text-outline" title={d.title} subtitle={t('Version {version} · tap to read', { version: d.version })} onPress={() => d.url && Linking.openURL(d.url)} />
+        </Card>
       ))}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <Switch value={agreed} onValueChange={setAgreed} accessibilityLabel={t('I agree')} />
+      <Card style={{ borderRadius: 20 }}>
+        <Text style={{ fontSize: 17, fontWeight: '800', color: UI.ink }}>{t('In short')}</Text>
+        {IN_SHORT.map((x) => (
+          <View key={x.text} style={{ flexDirection: 'row', gap: 12 }}>
+            <Icon name={x.icon} color={UI.green} />
+            <View style={{ flex: 1 }}><Body>{t(x.text)}</Body></View>
+          </View>
+        ))}
+      </Card>
+      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} onPress={() => setAgreed(!agreed)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 }}>
+        <Icon name={agreed ? 'checkbox' : 'square-outline'} size={28} color={agreed ? UI.forest : UI.muted} />
         <View style={{ flex: 1 }}><Body>{t('I have read and agree to the documents above.')}</Body></View>
-      </View>
-      <Button label={t('Accept and continue')} onPress={() => (agreed ? accept() : Alert.alert(t('Please confirm'), t('Turn on "I agree" to continue.')))} busy={busy} />
-      <Button label={t('Sign out')} variant="secondary" onPress={() => void unregisterPush().then(() => supabase.auth.signOut())} />
-    </Screen>
+      </Pressable>
+    </Page>
   );
 }

@@ -19,8 +19,9 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import { router } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { router, useIsFocused } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** Design tokens shared by every screen (old Eze Tech yellow + green, modern spacing). */
 export const UI = {
@@ -85,9 +86,9 @@ export function useKeyboardSpace() {
 }
 
 /** Full-height scrolling page with safe areas, keyboard handling and an optional sticky footer for the main buttons. */
-export function Page({ children, footer, top, header = false, tab = false }: { children: ReactNode; footer?: ReactNode; /** A <TopBar> that stays put above the scrolling part. */ top?: ReactNode; header?: boolean; tab?: boolean }) {
+export function Page({ children, footer, top, header = false, tab = false, bleed = false }: { children: ReactNode; footer?: ReactNode; /** A <TopBar> that stays put above the scrolling part. */ top?: ReactNode; header?: boolean; tab?: boolean; /** The top part (a <ForestHead>) colours the status bar area itself. */ bleed?: boolean }) {
   // A screen inside the bottom tabs: the tab bar already covers the bottom edge.
-  const edges = tab ? (header ? [] : ['top']) : header ? ['bottom'] : ['top', 'bottom'];
+  const edges = tab ? (header ? [] : ['top']) : header ? ['bottom'] : bleed ? ['bottom'] : ['top', 'bottom'];
   const { box, space, onLayout } = useKeyboardSpace();
   const scroll = useRef<ScrollViewInstance>(null);
   const scrollY = useRef(0);
@@ -154,16 +155,51 @@ export function Page({ children, footer, top, header = false, tab = false }: { c
   );
 }
 
-export function Logo({ size = 180 }: { size?: number }) {
-  return <Image source={require('../../assets/logo.png')} style={{ width: size, height: size * 0.5, resizeMode: 'contain' }} accessibilityLabel="Eze Tech" />;
+/** Yellow wrench tile and the name, on dark green. */
+function BrandMark() {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: UI.yellow, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name="build" size={22} />
+      </View>
+      <Text style={{ fontSize: 24, fontWeight: '800', color: '#fff' }}>Eze-Tech</Text>
+    </View>
+  );
+}
+
+/** Dark green top with the brand and a big title, for the screens before you are signed in. Use with <Page bleed top={...}>. */
+export function ForestHead({ title, subtitle, onBack, right }: { title: string; subtitle: string; onBack?: () => void; right?: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
+  return (
+    <View style={{ backgroundColor: UI.forest, borderBottomLeftRadius: 36, borderBottomRightRadius: 36, paddingTop: insets.top + 16, paddingHorizontal: 26, paddingBottom: 26, gap: 14, marginBottom: 14 }}>
+      {focused ? <StatusBar style="light" /> : null}
+      {onBack ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('Back')}
+          onPress={onBack}
+          style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, backgroundColor: UI.forestLight, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}
+        >
+          <Icon name="chevron-back" color="#fff" />
+        </Pressable>
+      ) : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <BrandMark />
+        {right}
+      </View>
+      <Text accessibilityRole="header" style={{ fontSize: 32, lineHeight: 38, fontWeight: '800', color: '#fff' }}>{title}</Text>
+      <Text style={{ fontSize: 16, lineHeight: 23, color: UI.onForest }}>{subtitle}</Text>
+    </View>
+  );
 }
 
 /** Big round icon with a title and a line of explanation, at the top of a step. */
-export function Hero({ icon, title, subtitle, tone = 'yellow' }: { icon: IconName; title: string; subtitle?: string; tone?: 'yellow' | 'green' }) {
+export function Hero({ icon, title, subtitle }: { icon: IconName; title: string; subtitle?: string }) {
   return (
     <View style={{ alignItems: 'center', gap: 10, paddingVertical: 8 }}>
-      <View style={[styles.heroIcon, { backgroundColor: tone === 'green' ? UI.greenSoft : UI.yellowSoft }]}>
-        <Icon name={icon} size={34} color={tone === 'green' ? UI.greenDark : UI.ink} />
+      <View style={styles.heroIcon}>
+        <Icon name={icon} size={42} color={UI.forest} />
       </View>
       <Text style={[styles.title, { textAlign: 'center' }]}>{title}</Text>
       {subtitle ? <Text style={[styles.body, { color: UI.muted, textAlign: 'center' }]}>{subtitle}</Text> : null}
@@ -221,21 +257,24 @@ export function Button({
   );
 }
 
-export function Field({ label, hint, ...props }: TextInputProps & { label?: string; hint?: string }) {
+export function Field({ label, hint, icon, ...props }: TextInputProps & { label?: string; hint?: string; /** Shown inside the box, on the left. */ icon?: IconName }) {
   const reveal = useContext(RevealContext);
   const wrap = useRef<HostInstance>(null);
   return (
     <View ref={wrap} style={{ gap: 6 }}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
-      <TextInput
-        placeholderTextColor={UI.muted}
-        {...props}
-        onFocus={(e) => {
-          props.onFocus?.(e);
-          reveal?.(wrap.current);
-        }}
-        style={[styles.input, props.multiline && { minHeight: 110, textAlignVertical: 'top' }, props.style]}
-      />
+      <View style={{ justifyContent: 'center' }}>
+        <TextInput
+          placeholderTextColor={UI.muted}
+          {...props}
+          onFocus={(e) => {
+            props.onFocus?.(e);
+            reveal?.(wrap.current);
+          }}
+          style={[styles.input, props.multiline && { minHeight: 110, textAlignVertical: 'top' }, icon && { paddingLeft: 48 }, props.style]}
+        />
+        {icon ? <View pointerEvents="none" style={{ position: 'absolute', left: 16 }}><Icon name={icon} size={20} color={UI.muted} /></View> : null}
+      </View>
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
     </View>
   );
@@ -419,6 +458,41 @@ export function Sheet({ open, onClose, children }: { open: boolean; onClose: () 
   );
 }
 
+/** A box that opens a list to pick one answer from (country, province). */
+export function Select({ label, value, options, onChange }: { label: string; value: string | null; options: { value: string; text: string }[]; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const picked = options.find((o) => o.value === value);
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={styles.label}>{label}</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={picked ? `${label}, ${picked.text}` : label}
+        onPress={() => {
+          Keyboard.dismiss();
+          setOpen(true);
+        }}
+        style={[styles.input, { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54 }]}
+      >
+        <Text style={{ flex: 1, fontSize: 17, color: picked ? UI.ink : UI.muted }}>{picked?.text ?? t('Choose')}</Text>
+        <Icon name="chevron-down" size={18} color={UI.muted} />
+      </Pressable>
+      <Sheet open={open} onClose={() => setOpen(false)}>
+        <Text style={styles.title}>{label}</Text>
+        <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 10 }}>
+          {options.map((o) => (
+            <Choice key={o.value} label={o.text} selected={o.value === value} onPress={() => {
+              onChange(o.value);
+              setOpen(false);
+            }} />
+          ))}
+        </ScrollView>
+        <Button label={t('Close')} variant="secondary" onPress={() => setOpen(false)} />
+      </Sheet>
+    </View>
+  );
+}
+
 /** "Label ........ amount" line on a receipt or review screen. */
 export function MoneyRow({ label, amount, bold }: { label: string; amount: string; bold?: boolean }) {
   return (
@@ -463,7 +537,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: UI.background, padding: 20, gap: 14 },
   page: { padding: 22, gap: 16, paddingBottom: 40, flexGrow: 1 },
   footer: { paddingHorizontal: 22, paddingTop: 10, paddingBottom: 14, gap: 10, backgroundColor: UI.background, borderTopWidth: 1, borderTopColor: UI.line },
-  heroIcon: { width: 76, height: 76, borderRadius: 38, alignItems: 'center', justifyContent: 'center' },
+  heroIcon: { width: 96, height: 96, borderRadius: 48, backgroundColor: UI.mint, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 26, fontWeight: '800', color: UI.ink },
   subtitle: { fontSize: 18, fontWeight: '700', color: UI.ink, marginTop: 4 },
   body: { fontSize: 16, color: UI.ink, lineHeight: 23 },

@@ -205,7 +205,6 @@ export default function JobScreen() {
         </View>
       ) : picking ? null : <Hero
         icon={STATUS_ICON[job.status] ?? 'information-circle-outline'}
-        tone={done || ['accepted', 'en_route', 'arrived', 'in_progress'].includes(job.status) ? 'green' : 'yellow'}
         title={STATUS_TEXT[job.status] ? t(STATUS_TEXT[job.status]!) : job.status}
         subtitle={`${job.delivery_mode === 'remote' ? t('Remote support') : t('On-site visit')} · ${t('{price} flat price, paid by card in the app', { price: formatPrice(job.price_cents, job.currency) })}`}
       />}
