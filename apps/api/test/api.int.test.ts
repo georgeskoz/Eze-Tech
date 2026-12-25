@@ -600,6 +600,50 @@ describe.skipIf(!url)('API', () => {
     // a new report can be opened after the first is resolved
     await request(s).post(`/jobs/${jobId}/disputes`).set(await auth('tech')).send({ reason: 'other', details: 'Customer was not home at first.' }).expect(201);
     expect((await request(s).get('/admin/disputes?status=resolved').set(await auth('admin')).expect(200)).body).toHaveLength(1);
+
+    // an admin can open one for someone who phoned, once the job has ended and nothing else is open
+    const phoned = { onBehalfOf: 'customer', reason: 'damage', details: 'Phoned: the screen hinge is cracked.' };
+    await request(s).post(`/admin/jobs/${jobId}/disputes`).set(await auth('customer')).send(phoned).expect(403);
+    await request(s).post(`/admin/jobs/${jobId}/disputes`).set(await auth('admin')).send(phoned).expect(409);
+    const [mine] = (await request(s).get('/admin/disputes').set(await auth('admin')).expect(200)).body;
+    await request(s).post(`/admin/disputes/${mine.id}/resolve`).set(await auth('admin')).send({ outcome: 'no_refund', note: 'Nothing to do' }).expect(201);
+    await request(s).post(`/admin/jobs/${jobId}/disputes`).set(await auth('admin')).send(phoned).expect(201);
+    expect((await request(s).get('/admin/disputes').set(await auth('admin')).expect(200)).body).toEqual([
+      expect.objectContaining({ opener_role: 'customer', opened_by_name: 'Casey', opened_for_them: true, opened_by_admin_name: 'Admin', reason: 'damage' })]);
+    expect((await request(s).get(`/jobs/${jobId}/disputes`).set(await auth('customer')).expect(200)).body).toHaveLength(3);
+  });
+
+  it('support cases: open, note, close and reopen; linked to the account by email or phone; admins only', async () => {
+    const s = app.getHttpServer();
+    const caller = '00000000-0000-4000-8000-0000000000c5';
+    await sql`insert into auth.users (id, email, phone, raw_user_meta_data) values (${caller}, 'cam@case.test', '+16135550142', '{"full_name":"Cam Caller"}')`;
+    const input = { subject: 'Cannot sign in', details: 'The code never arrives.', category: 'account', priority: 'urgent', contact: '(613) 555-0142' };
+    await request(s).get('/admin/cases').set(await auth('customer')).expect(403);
+    await request(s).post('/admin/cases').set(await auth('customer')).send(input).expect(403);
+    await request(s).post('/admin/cases').set(await auth('admin')).send({ ...input, subject: '' }).expect(400);
+    const plain = await request(s).post('/admin/cases').set(await auth('admin')).send({ subject: 'Do you serve Kingston?', details: 'Asked by email.', contact: 'nobody@else.test' }).expect(201);
+    expect(plain.body).toMatchObject({ requester_id: null, contact: 'nobody@else.test', category: 'other', priority: 'normal' });
+    const c = await request(s).post('/admin/cases').set(await auth('admin')).send(input).expect(201);
+    // found by phone, so the contact is not copied onto the case
+    expect(c.body).toMatchObject({ requester_id: caller, requester_name: 'Cam Caller', contact: null, status: 'open', number: plain.body.number + 1 });
+    expect((await request(s).post('/admin/cases').set(await auth('admin')).send({ ...input, contact: 'CAM@case.test' }).expect(201)).body.requester_id).toBe(caller);
+    // urgent first
+    const open = (await request(s).get('/admin/cases').set(await auth('admin')).expect(200)).body;
+    expect(open.map((x: { priority: string }) => x.priority)).toEqual(['urgent', 'urgent', 'normal']);
+    expect((await request(s).get('/admin/cases?q=kingston').set(await auth('admin')).expect(200)).body).toHaveLength(1);
+    expect((await request(s).get('/admin/cases/count').set(await auth('admin')).expect(200)).body).toEqual({ open: 3 });
+
+    const at = `/admin/cases/${c.body.id}`;
+    await request(s).post(`${at}/notes`).set(await auth('admin')).send({ note: 'Asked them to try again.' }).expect(201);
+    await request(s).post(`${at}/close`).set(await auth('admin')).send({}).expect(400); // closing needs a reason
+    const closed = await request(s).post(`${at}/close`).set(await auth('admin')).send({ note: 'Works now.' }).expect(201);
+    expect(closed.body).toMatchObject({ status: 'closed', closed_at: expect.any(String) });
+    await request(s).post(`${at}/close`).set(await auth('admin')).send({ note: 'Again' }).expect(409);
+    expect((await request(s).get('/admin/cases?status=closed').set(await auth('admin')).expect(200)).body).toHaveLength(1);
+    const again = await request(s).post(`${at}/reopen`).set(await auth('admin')).send({ note: 'Broken again.' }).expect(201);
+    expect(again.body).toMatchObject({ status: 'open', closed_at: null });
+    expect(again.body.events.map((e: { kind: string }) => e.kind)).toEqual(['opened', 'note', 'closed', 'reopened']);
+    await request(s).post('/admin/cases/00000000-0000-4000-8000-000000000000/close').set(await auth('admin')).send({ note: 'None' }).expect(404);
   });
 
   it('my account: name, saved addresses, and deleting the account erases personal details but keeps job records', async () => {

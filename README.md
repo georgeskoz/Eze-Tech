@@ -104,9 +104,15 @@ dispatch worker also need the service role key and a direct database URL, which 
 ## Catalog editing, problems and accounts
 
 - **Services & prices** (admin): rename or hide a category, add skills, and per service edit the name, what's included, typical time and the skills a technician needs (matching uses these).
-- **Report a problem**: up to 14 days after a job ends, the customer (or technician) picks what went wrong and explains. The admin **Problems** page decides: full, partial or no refund, with a note both people see. A refund goes back to the customer's card through Stripe right away.
+- **Report a problem**: up to 14 days after a job ends, the customer (or technician) picks what went wrong and explains. The admin **Disputes** page (where an admin can also open one for someone who phoned or emailed) decides: full, partial or no refund, with a note both people see. A refund goes back to the customer's card through Stripe right away.
 - **My account** (customer app): name, saved addresses (the phone finds them on the map), delete account. On-site requests now ask for the address (prefilled from the phone; add apartment or buzzer). Technicians can delete their account from their profile.
 - Deleting an account erases name, email, phone, addresses, documents and devices, and blocks the sign-in. Jobs, invoices and payments are kept without the name (tax records). With `SUPABASE_SERVICE_ROLE_KEY` set on the server, the sign-in and private document files are also removed from Supabase.
+
+## Support cases, payouts and accounting (admin portal)
+
+- **Support cases**: questions and complaints that aren't a dispute about a finished job. An admin opens a case (from the page, or from a job), adds notes, closes it with what was done, and can reopen it. An email or phone typed in the form links the case to that account. Admins only: nothing is shown or sent to the person.
+- **Payouts**: what each technician is owed and was sent, by technician and by job, after refunds.
+- **Accounting**: sales, refunds, sales tax by province/state, the technician share and Eze-Tech's share, by month, with a spreadsheet for the accountant. Computed from invoices and refunds; Stripe's card fees and other expenses are not in it.
 
 ## French (Quebec)
 
@@ -122,8 +128,8 @@ dispatch worker also need the service role key and a direct database URL, which 
 - **Charged when done:** when the customer taps "Yes, everything works" (or an admin confirms), the card is charged, the job becomes *paid* and the invoice is marked paid.
 - **Technician payout:** their 70% of the pre-tax price goes to their Stripe account (Stripe Connect, Accounts v2, Express dashboard). Technicians set it up from *My profile > Payouts* on Stripe's own page (photo ID and bank details go to Stripe, never to us). If they haven't finished, the money waits and goes out as soon as they have.
 - **Cancelled or expired** before the work: the hold is released, nothing is charged. A card held for a request that was never sent is released after 2 hours.
-- **Refunds** come from the Problems page: the amount the admin picks (before tax) goes back to the card with its sales tax, and the technician's payout is reduced in the same proportion.
-- Anything that didn't go through (Stripe down, payout not set up) is retried every minute; admin *Payments* lists what needs a look.
+- **Refunds** come from the Disputes page: the amount the admin picks (before tax) goes back to the card with its sales tax, and the technician's payout is reduced in the same proportion.
+- Charges that didn't go through and payouts waiting for the technician's setup are retried every minute; admin *Payments* lists what needs a look. A payout Stripe refused waits for an admin to press *Try again* on the *Payouts* page.
 - Server settings: `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `PUBLIC_API_URL` (see `.env.example`). Without a key, payments are off.
 - Before going live: accept the platform's loss liability and set the branding in the Stripe Dashboard (Connect settings), turn on Radar, and switch to live keys.
 

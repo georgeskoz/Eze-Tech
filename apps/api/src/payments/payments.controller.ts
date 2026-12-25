@@ -113,6 +113,13 @@ export class PaymentsController {
       order by p.updated_at desc limit 200`;
   }
 
+  /** One payout Stripe refused: try it again now. */
+  @Post('admin/payouts/:jobId/retry')
+  @Roles('admin')
+  retryPayout(@Param('jobId', ParseUUIDPipe) jobId: string) {
+    return this.payments.retryPayout(jobId);
+  }
+
   /** Retry everything that is waiting (also runs every minute on its own). */
   @Post('admin/payments/retry')
   @Roles('admin')

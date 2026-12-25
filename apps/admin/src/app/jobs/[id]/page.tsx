@@ -96,6 +96,10 @@ export default function JobDetail() {
             {job.ai_summary && <div className="eze"><strong className="row"><Icon name="spark" size={20} />{t('AI summary')}</strong><div>{job.ai_summary}</div></div>}
             {job.cancel_reason && <div className="quote">{t('Cancelled by {name}: {reason}', { name: job.cancelled_by_name ?? t('someone'), reason: job.cancel_reason })}</div>}
             {job.review && <div>{t('Rating:')} {'★'.repeat(job.review.rating)}{job.review.comment ? ` “${job.review.comment}”` : ''}</div>}
+            <div className="row">
+              {['completed', 'paid', 'reviewed', 'cancelled'].includes(job.status) && <Link className="btn" href={`/disputes?job=${id}`}><Icon name="flag" size={19} />{t('Open a dispute')}</Link>}
+              <Link className="btn" href={`/cases?job=${id}`}><Icon name="chat" size={19} />{t('Open a support case')}</Link>
+            </div>
             <div className="muted small">{t('Job id {id}', { id: job.id })}</div>
           </section>
 

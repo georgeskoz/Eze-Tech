@@ -41,6 +41,8 @@ button.ghost { background: #fff; color: var(--ink); border-color: var(--line); }
 button.ghost:hover:not(:disabled) { background: var(--soft); }
 button.danger { background: #fff; color: var(--red); border-color: #efc4bd; }
 button.danger:hover:not(:disabled) { background: #fdf1ef; }
+a.btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 9px 16px; border-radius: 13px; border: 1px solid var(--line); background: #fff; color: var(--ink); text-decoration: none; }
+a.btn:hover { background: var(--soft); }
 button.slim { min-height: 36px; padding: 6px 13px; font-size: 14px; border-radius: 11px; }
 input, select, textarea { font: inherit; color: var(--ink); background: #fff; padding: 11px 14px; border-radius: 13px; border: 1px solid var(--line); min-height: 44px; max-width: 100%; }
 textarea { width: 100%; resize: vertical; }

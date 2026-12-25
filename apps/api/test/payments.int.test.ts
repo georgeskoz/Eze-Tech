@@ -28,6 +28,8 @@ class FakeStripe implements PaymentGateway {
   calls: { op: string; args: unknown }[] = [];
   intents = new Map<string, { id: string; status: string; amount: number }>();
   accountReady = false;
+  /** Next transfer fails with this error. */
+  transferError: Error | null = null;
   private n = 0;
   private log(op: string, args: unknown) {
     this.calls.push({ op, args });
@@ -71,6 +73,7 @@ class FakeStripe implements PaymentGateway {
   }
   async transfer(input: Record<string, unknown>) {
     this.log('transfer', input);
+    if (this.transferError) throw this.transferError;
     return { id: 'tr_1' };
   }
   async reverseTransfer(transferId: string, amount: number) {
@@ -264,6 +267,61 @@ describe.skipIf(!url)('Payments', () => {
     // the admin's follow-up list is empty: nothing failed or waiting
     expect((await request(s).get('/admin/payments').set(await auth('admin')).expect(200)).body).toEqual([]);
     expect((await request(s).get('/admin/payments?view=all').set(await auth('admin')).expect(200)).body.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('payouts and accounting pages: shares, refunds and tax add up; a refused payout can be tried again', async () => {
+    const s = app.getHttpServer();
+    await request(s).get('/admin/payouts').set(await auth('tech')).expect(403);
+    await request(s).get('/admin/accounting').set(await auth('customer')).expect(403);
+    // Alone in its own period (other tests share this database): sold and refunded late on March 31, Toronto time.
+    await sql`update invoices set issued_at = '2026-04-01T02:00:00Z' where job_id = ${paidJob}`;
+    await sql`update job_disputes set refunded_at = '2026-04-01T03:00:00Z' where job_id = ${paidJob}`;
+    const period = 'from=2026-03-01T05:00:00.000Z&to=2026-04-01T04:00:00.000Z&tz=America/Toronto';
+    const payouts = async () => {
+      const { body } = await request(s).get('/admin/payouts').set(await auth('admin')).expect(200);
+      const mine = (x: { technician_id: string }) => x.technician_id === ids.tech;
+      return { ...body, technicians: body.technicians.filter(mine), jobs: body.jobs.filter(mine) };
+    };
+    const books = async () => (await request(s).get(`/admin/accounting?${period}`).set(await auth('admin')).expect(200)).body;
+
+    // $99 job, $69.30 to the technician; then half refunded: $34.65 stays with them.
+    expect(await payouts()).toMatchObject({
+      enabled: true,
+      technicians: [{ technician_id: ids.tech, name: 'Toni Tech', currency: 'cad', payouts_ready: true, sent_cents: 3465, sent_week_cents: 3465, waiting_cents: 0, failed_cents: 0, jobs: 1 }],
+      jobs: [{ job_id: paidJob, state: 'sent', amount_cents: 3465 }],
+    });
+    const b = await books();
+    expect(b.totals).toEqual([{
+      currency: 'cad', invoices: 1, sales_cents: 9900, refunds_cents: 4950, tax_cents: 1483 - 742, total_cents: 11383 - 5692,
+      technician_cents: 3465, platform_cents: 1485, unpaid_cents: 0,
+    }]);
+    expect(b.months).toEqual([expect.objectContaining({ month: '2026-03', platform_cents: 1485 })]);
+    expect(b.taxes).toEqual([
+      expect.objectContaining({ name: 'GST', region: 'QC', rate: 5, taxable_cents: 4950, tax_cents: 247 }),
+      expect.objectContaining({ name: 'QST', region: 'QC', rate: 9.975, taxable_cents: 4950, tax_cents: 494 }),
+    ]);
+    const lines = (await request(s).get(`/admin/accounting/ledger?${period}`).set(await auth('admin')).expect(200)).body;
+    expect(lines.map((l: { kind: string; total_cents: number }) => [l.kind, l.total_cents])).toEqual([['sale', 11383], ['refund', -5692]]);
+    for (const l of lines) expect(l.subtotal_cents + l.tax_cents).toBe(l.total_cents);
+    for (const l of lines) expect(l.technician_cents + l.platform_cents).toBe(l.subtotal_cents);
+    await request(s).get(`/admin/accounting?${period.replace('America/Toronto', 'Mars/Base')}`).set(await auth('admin')).expect(400);
+
+    // A payout Stripe refuses waits for a person; trying again is a new request, unless Stripe's answer never came.
+    await sql`update payments set transfer_status = 'waiting', stripe_transfer_id = null, transferred_at = null, transfer_reversed_cents = 0 where job_id = ${paidJob}`;
+    const keys = () => stripe.ops('transfer').map((c) => c.idempotencyKey).slice(-1)[0];
+    const retry = async (code = 201) => request(s).post(`/admin/payouts/${paidJob}/retry`).set(await auth('admin')).expect(code);
+    stripe.transferError = Object.assign(new Error('Connection lost'), { type: 'StripeConnectionError' });
+    await request(s).post('/admin/payments/retry').set(await auth('admin')).expect(201);
+    expect(keys()).toBe(`transfer-${paidJob}`);
+    expect((await payouts()).jobs[0]).toMatchObject({ state: 'failed', amount_cents: 3465, error: 'Connection lost' });
+    stripe.transferError = Object.assign(new Error('Insufficient funds'), { type: 'StripeInvalidRequestError' });
+    expect((await retry()).body).toEqual({ status: 'failed' });
+    expect(keys()).toBe(`transfer-${paidJob}`);
+    stripe.transferError = null;
+    expect((await retry()).body).toEqual({ status: 'done' });
+    expect(keys()).toBe(`transfer-${paidJob}-1`);
+    expect((await payouts()).jobs[0]).toMatchObject({ state: 'sent', amount_cents: 3465, error: null });
+    await retry(409); // already sent
   });
 
   it('Stripe webhook: signature checked, each event applied once', async () => {

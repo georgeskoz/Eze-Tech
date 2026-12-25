@@ -17,8 +17,8 @@ const PAYOUT_TEXT: Record<string, string> = {
 
 /**
  * Card payments (Stripe). "Needs attention" lists charges that failed, payouts that failed or are waiting for the
- * technician's Stripe setup, and anything with an error. Everything is retried automatically every minute; the button
- * retries now. Card numbers and bank details are never here: they stay at Stripe.
+ * technician's Stripe setup, and anything with an error. Charges and waiting payouts are retried every minute; the button
+ * retries now. Refused payouts are retried from the Payouts page. Card numbers and bank details are never here: they stay at Stripe.
  */
 export default function Payments() {
   const [view, setView] = useState<'attention' | 'all'>('attention');
@@ -92,7 +92,7 @@ export default function Payments() {
           </table>
         </div>
       </section>
-      <p className="muted small">{t('Failed charges and payouts are tried again by themselves every minute.')}</p>
+      <p className="muted small">{t('Charges and waiting payouts are tried again by themselves every minute. For a payout Stripe refused, use Try again on the Payouts page.')}</p>
     </main>
   );
 }

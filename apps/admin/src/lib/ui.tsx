@@ -23,6 +23,9 @@ const PATHS = {
   clock: 'M12 20.500a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM12 7.500V12l3 2',
   upload: 'M12 15.500V4M7.5 8.500L12 4l4.5 4.500M5 19.500h14',
   retry: 'M19.5 6v4.500H15M4.5 18v-4.500H9M18.5 10A7 7 0 0 0 6 8.500M5.5 14A7 7 0 0 0 18 15.5',
+  chat: 'M4 5h16v11H11l-4.500 4v-4H4zM8 9h8M8 12.500h5',
+  send: 'M20.5 4L3.5 10.500l6.500 3 3 6.500zM10 13.500L20.5 4',
+  chart: 'M4 20h16M7 20v-6M12 20V6M17 20v-9',
   plus: 'M12 5v14M5 12h14',
   spark: 'M12 4l1.8 6.200L20 12l-6.2 1.800L12 20l-1.8-6.200L4 12l6.2-1.800z',
   wrench: 'M14.5 9.500L6 18l-1.5-1.5 8.5-8.500a4 4 0 0 1 5-4.500l-2.3 2.3.3 2 2 .300L20.3 6a4 4 0 0 1-5.8 3.500z',
@@ -111,6 +114,8 @@ const TONES: Record<string, Tone> = {
   completed: 'green', paid: 'green', reviewed: 'green', expired: 'red',
   // payments
   authorized: 'blue', captured: 'green', failed: 'red', refunded: 'yellow', partially_refunded: 'yellow', waiting: 'yellow', done: 'green',
+  // payouts
+  sent: 'green', not_charged: 'grey',
   // technicians and documents
   pending_review: 'yellow', approved: 'green', suspended: 'red', rejected: 'red', submitted: 'yellow', accepted_doc: 'green',
 };
