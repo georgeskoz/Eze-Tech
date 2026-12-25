@@ -1,56 +1,38 @@
 'use client';
-import type { AdminDispute, AdminJobRow } from '@eze/client';
+import type { AdminDispute, AdminJobRow, AdminOverview } from '@eze/client';
 import { DISPUTE_REASONS, formatPrice, locale, t } from '@eze/client';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { jobStatus } from '@/lib/lang';
-import { supabase } from '@/lib/supabase';
 import { Icon, PageHead, Pill, Stat, toneOf } from '@/lib/ui';
-
-interface Numbers { online: number; approved: number; today: number; rung: number; firstRing: number }
 
 /** Live dispatch: today's numbers, the jobs going on now, and what needs a person to look at it. */
 export default function Dashboard() {
   const [live, setLive] = useState<AdminJobRow[] | null>(null);
   const [attention, setAttention] = useState<AdminJobRow[]>([]);
   const [disputes, setDisputes] = useState<AdminDispute[]>([]);
-  const [n, setN] = useState<Numbers | null>(null);
+  const [n, setN] = useState<AdminOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const load = async () => {
       const midnight = new Date();
       midnight.setHours(0, 0, 0, 0);
-      const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
-      const count = (table: string) => supabase.from(table).select('id', { count: 'exact', head: true });
       try {
-        const [j, a, d, online, approved, today, rung, firstRing] = await Promise.all([
-          api.admin.jobs('active'),
-          api.admin.jobs('attention'),
-          api.admin.disputes('open'),
-          count('technicians').eq('is_online', true),
-          count('technicians').eq('status', 'approved'),
-          count('jobs').gte('created_at', midnight.toISOString()).neq('status', 'draft'),
-          count('jobs').gte('accepted_at', weekAgo),
-          count('jobs').gte('accepted_at', weekAgo).eq('offer_attempts', 1),
-        ]);
+        const [j, a, d, numbers] = await Promise.all([api.admin.jobs('active'), api.admin.jobs('attention'), api.admin.disputes('open'), api.admin.overview(midnight)]);
         setLive(j);
         setAttention(a);
         setDisputes(d);
-        setN({ online: online.count ?? 0, approved: approved.count ?? 0, today: today.count ?? 0, rung: rung.count ?? 0, firstRing: firstRing.count ?? 0 });
+        setN(numbers);
         setError(null);
       } catch (e) {
         setError((e as Error).message);
       }
     };
     void load();
-    const timer = setInterval(() => void load(), 30_000);
-    const ch = supabase.channel('admin-jobs').on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, () => void load()).subscribe();
-    return () => {
-      clearInterval(timer);
-      void supabase.removeChannel(ch);
-    };
+    const timer = setInterval(() => void load(), 15_000);
+    return () => clearInterval(timer);
   }, []);
 
   return (
@@ -58,10 +40,10 @@ export default function Dashboard() {
       <PageHead title={t('Live dispatch')} sub={new Date().toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric' })} />
       {error && <p className="error">{error}</p>}
       <div className="stats">
-        <Stat label={t('Technicians online')} value={n?.online ?? '–'} note={n ? t('of {n} approved', { n: n.approved }) : ' '} />
-        <Stat label={t('Jobs today')} value={n?.today ?? '–'} note={live ? t('{n} live now', { n: live.length }) : ' '} />
+        <Stat label={t('Technicians online')} value={n?.technicians_online ?? '–'} note={n ? t('of {n} approved', { n: n.technicians_approved }) : ' '} />
+        <Stat label={t('Jobs today')} value={n?.jobs_today ?? '–'} note={live ? t('{n} live now', { n: live.length }) : ' '} />
         <Stat label={t('Looking for a technician')} value={live ? live.filter((x) => x.status === 'searching' || x.status === 'offered').length : '–'} note={t('Right now')} />
-        <Stat label={t('First-ring accepts')} value={n?.rung ? new Intl.NumberFormat(locale(), { style: 'percent' }).format(n.firstRing / n.rung) : '–'} note={t('Last 7 days')} />
+        <Stat label={t('First-ring accepts')} value={n?.accepted_week ? new Intl.NumberFormat(locale(), { style: 'percent' }).format(n.first_ring_week / n.accepted_week) : '–'} note={t('Last 7 days')} />
       </div>
       <div className="split">
         <section className="card">

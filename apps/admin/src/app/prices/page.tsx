@@ -1,6 +1,7 @@
 'use client';
 import { formatPrice, locale, t } from '@eze/client';
 import { Fragment, useCallback, useEffect, useState } from 'react';
+import { api } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
 import { Icon, PageHead, Pill } from '@/lib/ui';
 
@@ -50,7 +51,7 @@ export default function PricesPage() {
   useEffect(() => void load(), [load]);
   useEffect(() => {
     void supabase.from('tax_rates').select('country_code,region_code,name,rate,effective_from,effective_to').order('sort_order').then(({ data }) => setTaxes((data as TaxRow[]) ?? []));
-    void supabase.from('platform_settings').select('value').eq('key', 'technician_share_percent').maybeSingle().then(({ data, error }) => !error && setShare(Number(data?.value ?? 70)));
+    api.admin.overview(new Date()).then((o) => setShare(o.technician_share_percent)).catch(() => {});
   }, []);
 
   const market = markets.find((m) => m.id === marketId);
