@@ -8,15 +8,18 @@ import { api } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
 import { Brand, Icon, LangSwitch, type IconName } from '@/lib/ui';
 
-type CountKey = 'technicians' | 'disputes' | 'payments' | 'repeat';
+type CountKey = 'technicians' | 'disputes' | 'payments' | 'repeat' | 'cases';
 const NAV: { href: string; label: string; icon: IconName; count?: CountKey }[] = [
   { href: '/', label: 'Dashboard', icon: 'grid' },
   { href: '/jobs', label: 'Jobs', icon: 'briefcase' },
   { href: '/customers', label: 'Customers', icon: 'person' },
   { href: '/technicians', label: 'Technicians', icon: 'shield', count: 'technicians' },
   { href: '/repeat-accounts', label: 'Repeat accounts', icon: 'people', count: 'repeat' },
-  { href: '/disputes', label: 'Problems', icon: 'flag', count: 'disputes' },
+  { href: '/disputes', label: 'Disputes', icon: 'flag', count: 'disputes' },
+  { href: '/cases', label: 'Support cases', icon: 'chat', count: 'cases' },
   { href: '/payments', label: 'Payments', icon: 'card', count: 'payments' },
+  { href: '/payouts', label: 'Payouts', icon: 'send' },
+  { href: '/accounting', label: 'Accounting', icon: 'chart' },
   { href: '/prices', label: 'Services & prices', icon: 'tag' },
   { href: '/issues', label: 'Suggested fixes', icon: 'bulb' },
   { href: '/invoices', label: 'Invoices', icon: 'doc' },
@@ -71,6 +74,7 @@ function SideMenu() {
       const put = (key: CountKey, n: Promise<number>) => void n.then((v) => live && setCounts((c) => ({ ...c, [key]: v }))).catch(() => {});
       put('technicians', api.admin.technicians('pending_review').then((l) => l.filter((x) => x.submitted_at).length));
       put('disputes', api.admin.disputes('open').then((l) => l.length));
+      put('cases', api.admin.casesOpen().then((r) => r.open));
       put('payments', api.admin.payments('attention').then((l) => l.length));
       put('repeat', api.admin.repeatAccountsOpen().then((r) => r.open));
     };

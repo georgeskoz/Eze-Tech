@@ -20,6 +20,8 @@ import { MeController } from './me/me.controller.js';
 import { PaymentsController } from './payments/payments.controller.js';
 import { PaymentsService } from './payments/payments.service.js';
 import { stripeGatewayFromEnv } from './payments/gateway.js';
+import { SupportCasesController } from './support/support-cases.controller.js';
+import { AccountingController } from './accounting/accounting.controller.js';
 import { RepeatAccountsController } from './accounts/repeat-accounts.controller.js';
 import { RepeatAccountsService } from './accounts/repeat-accounts.service.js';
 
@@ -35,7 +37,7 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, CatalogController, JobsController, OffersController, TechniciansController, InvoicesController, LegalController, OrganizationsController, DevicesController, AssistController, AdminController, DisputesController, MeController, PaymentsController, RepeatAccountsController],
+  controllers: [HealthController, CatalogController, JobsController, OffersController, TechniciansController, InvoicesController, LegalController, OrganizationsController, DevicesController, AssistController, AdminController, DisputesController, MeController, PaymentsController, RepeatAccountsController, SupportCasesController, AccountingController],
   providers: [
     { provide: SQL, useFactory: () => createSql() },
     { provide: DISPATCH_CONFIG, useFactory: () => dispatchConfigFromEnv() },

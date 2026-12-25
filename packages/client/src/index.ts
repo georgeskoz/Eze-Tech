@@ -507,6 +507,116 @@ export interface AdminDispute extends Dispute {
   currency: string;
   opened_by_name: string | null;
   resolved_by_name: string | null;
+  /** An admin opened it for that person (they phoned or emailed). */
+  opened_for_them: boolean;
+  opened_by_admin_name: string | null;
+}
+export type CaseCategory = 'booking' | 'payment' | 'technician' | 'account' | 'app' | 'other';
+export type CasePriority = 'normal' | 'urgent';
+export interface SupportCase {
+  id: string;
+  number: number;
+  subject: string;
+  category: CaseCategory;
+  priority: CasePriority;
+  status: 'open' | 'closed';
+  /** Typed by the admin when the person has no account. */
+  contact: string | null;
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  requester_id: string | null;
+  requester_name: string | null;
+  requester_email: string | null;
+  requester_phone: string | null;
+  requester_role: 'customer' | 'technician' | 'admin' | null;
+  job_id: string | null;
+  job_title: string | null;
+  opened_by_name: string | null;
+}
+export interface SupportCaseDetail extends SupportCase {
+  events: { id: number; kind: 'opened' | 'note' | 'closed' | 'reopened'; body: string; created_at: string; actor: string | null }[];
+}
+export interface SupportCaseInput {
+  subject: string;
+  details: string;
+  category: CaseCategory;
+  priority: CasePriority;
+  requesterId?: string;
+  contact?: string;
+  jobId?: string;
+}
+/** not_charged: the customer's card hasn't been charged yet, so there is nothing to send. */
+export type PayoutState = 'not_charged' | 'waiting' | 'failed' | 'sent' | 'refunded';
+/** One technician's money in one currency. */
+export interface AdminPayoutTechnician {
+  technician_id: string;
+  currency: string;
+  name: string | null;
+  avatar_url: string | null;
+  payouts_ready: boolean;
+  setup_started: boolean;
+  waiting_cents: number;
+  failed_cents: number;
+  not_charged_cents: number;
+  sent_cents: number;
+  sent_week_cents: number;
+  jobs: number;
+  last_sent_at: string | null;
+}
+export interface AdminPayoutJob {
+  job_id: string;
+  technician_id: string;
+  technician_name: string | null;
+  currency: string;
+  issued_at: string;
+  title: string;
+  amount_cents: number;
+  state: PayoutState;
+  transferred_at: string | null;
+  error: string | null;
+}
+export interface AdminPayouts {
+  /** False when the server has no Stripe key: no card is charged and no payout can go out. */
+  enabled: boolean;
+  technicians: AdminPayoutTechnician[];
+  jobs: AdminPayoutJob[];
+}
+interface BookSums {
+  currency: string;
+  sales_cents: number;
+  refunds_cents: number;
+  tax_cents: number;
+  total_cents: number;
+  technician_cents: number;
+  platform_cents: number;
+  invoices: number;
+}
+/** The books for a period, per currency. Tax, total and both shares are after refunds. */
+export interface AdminAccounting {
+  totals: (BookSums & { unpaid_cents: number })[];
+  months: (BookSums & { month: string })[];
+  taxes: { currency: string; country: string | null; region: string | null; name: string; rate: number; taxable_cents: number; tax_cents: number }[];
+}
+/** One invoice, or one refund (negative amounts). */
+export interface AdminLedgerLine {
+  kind: 'sale' | 'refund';
+  at: string;
+  number: string;
+  job_id: string;
+  currency: string;
+  billed_to: string | null;
+  technician_name: string | null;
+  country: string | null;
+  region: string | null;
+  invoice_status: string;
+  tax_lines: { name: string; rate: number; amount_cents: number }[];
+  factor: number;
+  subtotal_cents: number;
+  tax_cents: number;
+  total_cents: number;
+  technician_cents: number;
+  platform_cents: number;
 }
 export interface MyProfile {
   id: string;
@@ -612,6 +722,9 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     if (!res.ok) throw new ApiError(res.status, t(String(data?.message ?? res.statusText)), data);
     return data as T;
   }
+
+  const period = (from: Date, to: Date) =>
+    `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`;
 
   return {
     health: () => call<{ ok: boolean }>('GET', '/health'),
@@ -729,6 +842,20 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       disputes: (status: 'open' | 'resolved' = 'open') => call<AdminDispute[]>('GET', `/admin/disputes?status=${status}`),
       resolveDispute: (id: string, input: { outcome: DisputeOutcome; refundCents?: number; note: string }) =>
         call<Dispute>('POST', `/admin/disputes/${id}/resolve`, input),
+      openDispute: (jobId: string, input: { onBehalfOf: 'customer' | 'technician'; reason: DisputeReason; details: string }) =>
+        call<Dispute>('POST', `/admin/jobs/${jobId}/disputes`, input),
+      cases: (status: 'open' | 'closed' = 'open', q?: string) =>
+        call<SupportCase[]>('GET', `/admin/cases?status=${status}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
+      casesOpen: () => call<{ open: number }>('GET', '/admin/cases/count'),
+      supportCase: (id: string) => call<SupportCaseDetail>('GET', `/admin/cases/${id}`),
+      openCase: (input: SupportCaseInput) => call<SupportCaseDetail>('POST', '/admin/cases', input),
+      noteCase: (id: string, note: string) => call<SupportCaseDetail>('POST', `/admin/cases/${id}/notes`, { note }),
+      closeCase: (id: string, note: string) => call<SupportCaseDetail>('POST', `/admin/cases/${id}/close`, { note }),
+      reopenCase: (id: string, note: string) => call<SupportCaseDetail>('POST', `/admin/cases/${id}/reopen`, { note }),
+      payouts: () => call<AdminPayouts>('GET', '/admin/payouts'),
+      retryPayout: (jobId: string) => call<{ status: string | null }>('POST', `/admin/payouts/${jobId}/retry`),
+      accounting: (from: Date, to: Date) => call<AdminAccounting>('GET', `/admin/accounting?${period(from, to)}`),
+      ledger: (from: Date, to: Date) => call<AdminLedgerLine[]>('GET', `/admin/accounting/ledger?${period(from, to)}`),
       overview: (since: Date) => call<AdminOverview>('GET', `/admin/overview?since=${encodeURIComponent(since.toISOString())}`),
       invoices: () => call<AdminInvoiceRow[]>('GET', '/admin/invoices'),
       repeatAccounts: (status: 'open' | 'all' = 'open') => call<RepeatMatch[]>('GET', `/admin/repeat-accounts?status=${status}`),

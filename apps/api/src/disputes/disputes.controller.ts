@@ -12,6 +12,8 @@ const WINDOW_DAYS = 14;
 const ENDED = ['completed', 'paid', 'reviewed', 'cancelled'];
 
 const Open = z.object({ reason: z.enum(DISPUTE_REASONS), details: z.string().trim().min(10).max(2000) });
+/** An admin opens it for someone who phoned or emailed. No 14-day limit: the admin judges. */
+const AdminOpen = Open.extend({ onBehalfOf: z.enum(['customer', 'technician']) });
 const Resolve = z
   .object({
     outcome: z.enum(['refund_full', 'refund_partial', 'no_refund', 'other']),
@@ -76,12 +78,38 @@ export class DisputesController {
     return this.sql`
       select d.id, d.job_id, d.opener_role, d.reason, d.details, d.status, d.outcome, d.refund_cents, d.refund_status, d.refund_error,
              d.resolution_note, d.created_at, d.resolved_at, j.title as job_title, j.status as job_status,
-             j.price_cents, j.currency, o.full_name as opened_by_name, r.full_name as resolved_by_name
+             j.price_cents, j.currency, o.full_name as opened_by_name, r.full_name as resolved_by_name, a.full_name as opened_by_admin_name,
+             d.opened_by_admin is not null as opened_for_them
       from public.job_disputes d join public.jobs j on j.id = d.job_id
       left join public.profiles o on o.id = d.opened_by left join public.profiles r on r.id = d.resolved_by
+      left join public.profiles a on a.id = d.opened_by_admin
       where d.status = ${status}
       order by case when ${status} = 'open' then d.created_at end asc, d.resolved_at desc nulls last
       limit 200`;
+  }
+
+  @Post('admin/jobs/:id/disputes')
+  @Roles('admin')
+  async openForSomeone(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const { onBehalfOf, reason, details } = parse(AdminOpen, body);
+    const { job } = await this.party(id, user);
+    if (!ENDED.includes(job.status)) throw new ConflictException('A dispute can be opened once the job has ended');
+    const person = onBehalfOf === 'customer' ? job.customer_id : job.assigned_technician_id;
+    if (!person) throw new ConflictException('This job has no technician');
+    try {
+      return await this.sql.begin(async (tx) => {
+        const [d] = await tx<{ id: string }[]>`
+          insert into public.job_disputes (job_id, opened_by, opener_role, reason, details, opened_by_admin)
+          values (${id}::uuid, ${person}::uuid, ${onBehalfOf}, ${reason}, ${details}, ${user.id}::uuid)
+          returning id, job_id, opener_role, reason, details, status, created_at`;
+        await tx`insert into public.audit_log (actor_id, action, entity, entity_id, details)
+                 values (${user.id}::uuid, 'open', 'dispute', ${d!.id}, ${tx.json({ on_behalf_of: onBehalfOf, reason })})`;
+        return d;
+      });
+    } catch (e) {
+      if ((e as { code?: string }).code === '23505') throw new ConflictException('This job already has an open dispute');
+      throw e;
+    }
   }
 
   @Post('admin/disputes/:id/resolve')

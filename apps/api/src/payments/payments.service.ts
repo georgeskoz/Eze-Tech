@@ -21,6 +21,7 @@ type PaymentRow = {
   transfer_status: string;
   transfer_reversed_cents: number;
   refunded_cents: number;
+  transfer_attempt: number;
 };
 
 const ENDED_WITHOUT_WORK = ['cancelled', 'expired'];
@@ -33,6 +34,12 @@ export class PaymentRequired extends HttpException {
     super({ statusCode: 402, message, code: 'PAYMENT_REQUIRED' }, HttpStatus.PAYMENT_REQUIRED);
   }
 }
+
+/**
+ * True when Stripe answered "no" (so nothing was sent). False when the answer never arrived or Stripe itself broke: the
+ * transfer may exist, so a retry must reuse the same idempotency key.
+ */
+const refusedByStripe = (e: unknown) => ['StripeInvalidRequestError', 'StripePermissionError', 'StripeCardError'].includes((e as { type?: string }).type ?? '');
 
 /**
  * Card payments and technician payouts.
@@ -274,17 +281,27 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     try {
       const t = await this.stripe.transfer({
         amount: share, currency: p.currency, destination: tech.stripe_account_id, sourceCharge: p.stripe_charge_id, jobId,
-        idempotencyKey: `transfer-${jobId}`,
+        idempotencyKey: p.transfer_attempt ? `transfer-${jobId}-${p.transfer_attempt}` : `transfer-${jobId}`,
       });
       await this.sql`update public.payments set technician_id = ${inv.technician_id}::uuid, transfer_amount_cents = ${share},
-                     stripe_transfer_id = ${t.id}, transfer_status = 'done', last_error = null where id = ${p.id}::uuid`;
+                     stripe_transfer_id = ${t.id}, transfer_status = 'done', transferred_at = now(), last_error = null where id = ${p.id}::uuid`;
       return 'done';
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       await this.sql`update public.payments set technician_id = ${inv.technician_id}::uuid, transfer_amount_cents = ${share},
-                     transfer_status = 'failed', last_error = ${msg.slice(0, 500)} where id = ${p.id}::uuid`;
+                     transfer_status = 'failed', last_error = ${msg.slice(0, 500)},
+                     transfer_attempt = transfer_attempt + ${refusedByStripe(e) ? 1 : 0} where id = ${p.id}::uuid`;
       throw e;
     }
+  }
+
+  /** Admin's "Try again" on a payout Stripe refused (the minute-by-minute sweep leaves failed payouts to a person). */
+  async retryPayout(jobId: string) {
+    if (!this.gateway) throw new ConflictException('Card payments are not set up on this server yet');
+    const r = await this.sql`update public.payments set transfer_status = 'waiting' where job_id = ${jobId}::uuid and transfer_status = 'failed'`;
+    if (r.count === 0) throw new ConflictException('This payout is not waiting for a retry, please refresh');
+    // A new refusal is saved on the payment (status and reason), so the page shows it.
+    return { status: await this.payTechnician(jobId).catch(() => 'failed') };
   }
 
   private async checkPayouts(technicianId: string, accountId: string) {
@@ -378,7 +395,8 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       const refunded = p.refunded_cents + card;
       const status = refunded >= p.amount_cents ? 'refunded' : 'partially_refunded';
       await this.sql.begin(async (tx) => {
-        await tx`update public.job_disputes set refund_status = 'done', stripe_refund_id = ${r.id}, refund_error = null where id = ${d.id}::uuid`;
+        await tx`update public.job_disputes set refund_status = 'done', stripe_refund_id = ${r.id}, refund_error = null,
+                 refund_card_cents = ${card}, payout_reversed_cents = ${reversed}, refunded_at = now() where id = ${d.id}::uuid`;
         await tx`update public.payments set refunded_cents = ${refunded}, transfer_reversed_cents = transfer_reversed_cents + ${reversed},
                  status = ${status} where id = ${p.id}::uuid`;
         await tx`update public.jobs set payment_status = ${status}::public.payment_status where id = ${d.job_id}::uuid`;
