@@ -64,6 +64,12 @@ loaded, with pg_cron on (offer expiry every 5 s, search timeout every minute). T
 hold the public URL and publishable key: `cp apps/customer/.env.example apps/customer/.env` and so on. The API and the
 dispatch worker also need the service role key and a direct database URL, which stay in your own `.env` only.
 
+## Admin portal on Vercel
+
+- The admin portal runs on Vercel; the API and the dispatch worker run on Render (`render.yaml`) because they must stay on all the time.
+- Vercel project: import this repository and set **Root Directory** to `apps/admin`. Nothing else to fill in: the live settings (public values only) are in `apps/admin/.env.production`. Each merge to `main` updates the portal.
+- The portal calls the API through its own address (`/backend/...`, passed on by `apps/admin/next.config.ts`), so a new domain needs no change on the API. If the API moves, change `EZE_API_URL` in `apps/admin/.env.production`.
+
 ## Job flow and notifications (Phase 2)
 
 - Technician: accept the 30-second ring, then "I'm on my way", "I've arrived", "Start the work", "Job is done".

@@ -7,8 +7,11 @@ dist/
 .env
 .env.*
 !.env.example
+# Public values only (no secrets)
+!apps/admin/.env.production
 coverage/
 ios/
 android/
 *.tsbuildinfo
 next-env.d.ts
+.vercel/

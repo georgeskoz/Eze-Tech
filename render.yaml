@@ -22,7 +22,7 @@ services:
       - { key: DATABASE_URL, sync: false }
       # Supabase > Project settings > API keys > service_role (secret). Lets "delete my account" remove sign-ins and files.
       - { key: SUPABASE_SERVICE_ROLE_KEY, sync: false }
-      # The admin portal's address, e.g. https://eze-admin.onrender.com
+      # Only for an admin portal that calls this API directly; the one on Vercel goes through its own address and doesn't need it.
       - { key: ADMIN_ORIGIN, sync: false }
       # This API's own address, e.g. https://eze-api.onrender.com
       - { key: PUBLIC_API_URL, sync: false }
@@ -53,21 +53,4 @@ services:
       # Optional until the Expo account exists; pushes are simply not delivered without app builds.
       - { key: EXPO_ACCESS_TOKEN, sync: false }
 
-  # Admin portal. Free plan: it sleeps when nobody uses it and takes about a minute to wake up.
-  - type: web
-    name: eze-admin
-    runtime: node
-    plan: free
-    region: ohio
-    buildCommand: pnpm install --frozen-lockfile && pnpm turbo run build --filter=@eze/admin...
-    startCommand: pnpm --filter @eze/admin start
-    autoDeploy: true
-    buildFilter:
-      paths: [apps/admin/**, packages/**, pnpm-lock.yaml, render.yaml]
-    envVars:
-      - { key: NODE_VERSION, value: "22" }
-      - { key: NEXT_PUBLIC_SUPABASE_URL, value: https://fwmtyvobwfjlapxuydkv.supabase.co }
-      # Public (publishable) key: safe to share, the database's own rules decide what it can see.
-      - { key: NEXT_PUBLIC_SUPABASE_ANON_KEY, value: sb_publishable_B3iwxLkuuXVW3TtpZp5vjQ_-10Z-BdP }
-      # The API's address, e.g. https://eze-api.onrender.com
-      - { key: NEXT_PUBLIC_API_URL, sync: false }
+# The admin portal is not here: it runs on Vercel (see README, "Admin portal on Vercel").
