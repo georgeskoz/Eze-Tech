@@ -135,11 +135,7 @@ insert into public.tax_rates (country_code, region_code, name, rate, sort_order,
 select 'CA', r, 'GST', 0, 1, 'Included in HST' from unnest(array['ON', 'NB', 'NL', 'PE', 'NS']) r;
 
 -- Terms and privacy policy. TODO(lawyer): drafts in docs/legal, to be reviewed and published at these addresses.
-insert into public.legal_documents (kind, language, version, title, url, is_current) values
-  ('terms_customer', 'en', '2026-12-draft', 'Terms of Service for Customers', 'https://eze-tech.net/legal/terms-customers', true),
-  ('terms_technician', 'en', '2026-12-draft', 'Technician Services Agreement', 'https://eze-tech.net/legal/terms-technicians', true),
-  ('privacy', 'en', '2026-12-draft', 'Privacy Policy', 'https://eze-tech.net/legal/privacy', true)
-on conflict do nothing;
+-- (none here: the current documents come from migration 002300)
 
 -- French names for the starting catalog (same as migration 001200, which runs before this seed).
 update public.service_categories c set name_fr = v.fr from (values

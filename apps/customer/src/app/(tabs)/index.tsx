@@ -10,7 +10,7 @@ import { categoryIcon } from '@/lib/categoryIcons';
 import { registerForPush } from '@/lib/push';
 import { SideMenu } from '@/lib/SideMenu';
 import { api } from '@/lib/supabase';
-import { Avatar, Body, Button, Card, Icon, SectionLabel, Steps, UI } from '@/lib/ui';
+import { Avatar, Body, Button, Card, Field, Icon, SectionLabel, Steps, UI } from '@/lib/ui';
 import { useTermsGate } from '@/lib/useTermsGate';
 import { useWhereAmI } from '@/lib/useWhereAmI';
 
@@ -23,11 +23,13 @@ export default function Home() {
   useTermsGate();
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
-  const { where, error: whereError, refresh: refreshWhere } = useWhereAmI();
+  const { where, error: whereError, refresh: refreshWhere, findAddress } = useWhereAmI();
   const { catalog, category } = useBooking();
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [me, setMe] = useState<MyProfile | null>(null);
+  const [address, setAddress] = useState('');
+  const [finding, setFinding] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -57,7 +59,21 @@ export default function Home() {
   }, [where]);
   useEffect(loadCatalog, [loadCatalog]);
 
-  const cityLabel = where?.city ?? catalog?.market?.name ?? (whereError ? t('Turn on location') : t('Finding your location…'));
+  async function submitAddress() {
+    if (address.trim().length < 5) return;
+    setFinding(true);
+    try {
+      await findAddress(address.trim());
+      booking.set({ addressText: '', placeId: null }); // the visit address starts from the new place
+      setAddress('');
+    } catch (e) {
+      Alert.alert(t('Address'), (e as Error).message);
+    } finally {
+      setFinding(false);
+    }
+  }
+
+  const cityLabel = where?.city ?? catalog?.market?.name ?? (whereError ? t('Choose a place') : t('Finding your location…'));
   const firstName = me?.full_name?.trim().split(/\s+/)[0];
   const categories = (catalog?.categories ?? []).filter((c) => c.services.length > 0);
 
@@ -92,10 +108,12 @@ export default function Home() {
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 22, gap: 14, paddingBottom: 40 }}>
-        {whereError && !where ? (
+        {/* Sharing the location is a choice: a saved or typed address works too. */}
+        {whereError && (!where || where.typed) ? (
           <Card>
-            <Body>{whereError}</Body>
-            <Button label={t('Try again')} icon="location-outline" onPress={() => void refreshWhere()} />
+            <Body>{where?.street ? t('Your location is off. Showing services near {address}.', { address: where.street }) : t('Share your location, or type an address to see services and prices there.')}</Body>
+            <Field value={address} onChangeText={setAddress} placeholder={t('Street and city')} autoComplete="street-address" onSubmitEditing={() => void submitAddress()} />
+            <Button label={t('Use this address')} variant="secondary" busy={finding} disabled={address.trim().length < 5} onPress={() => void submitAddress()} />
           </Card>
         ) : null}
 

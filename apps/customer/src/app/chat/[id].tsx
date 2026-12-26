@@ -4,6 +4,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ReportPerson } from '@/lib/ReportPerson';
 import { api } from '@/lib/supabase';
 import { Avatar, Body, Field, Icon, SectionLabel, TopBar, UI, useKeyboardSpace } from '@/lib/ui';
 
@@ -53,7 +54,7 @@ export default function ChatScreen() {
   return (
     <View ref={box} onLayout={onLayout} style={{ flex: 1, backgroundColor: UI.surface, paddingTop: insets.top, paddingBottom: Math.max(space, insets.bottom) }}>
       <View style={{ borderBottomWidth: 1, borderBottomColor: UI.line }}>
-        <TopBar title={name || t('Chat')} subtitle={t('Your technician')} middle={<Avatar name={name} size={48} soft />} />
+        <TopBar title={name || t('Chat')} subtitle={t('Your technician')} middle={<Avatar name={name} size={48} soft />} right={<ReportPerson jobId={id} name={name} onBlocked={() => setCanSend(false)} />} />
       </View>
       <FlatList
         ref={list}

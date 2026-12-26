@@ -16,6 +16,15 @@ export const BRAND = {
   danger: '#C2410C',
 } as const;
 
+/** Why someone reports the other person from the job chat. */
+export const REPORT_REASONS = [
+  { value: 'abuse', label: 'Insults, threats or harassment' },
+  { value: 'sexual', label: 'Sexual or inappropriate messages' },
+  { value: 'scam', label: 'Scam or asking to pay outside the app' },
+  { value: 'other', label: 'Something else' },
+] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number]['value'];
+
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: unknown) {
     super(message);
@@ -732,6 +741,8 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     support: () => call<{ email: string | null; phone: string | null }>('GET', '/support'),
     skills: () => call<SkillCategory[]>('GET', `/skills?lang=${i18n.get()}`),
     assist: {
+      /** Is the AI helper on, and whose AI is it (named when asking permission to send the description). */
+      info: () => call<{ enabled: boolean; provider: string | null }>('GET', '/assist/info'),
       triage: (input: { description: string; lat: number; lng: number; countryCode?: string; language?: 'en' | 'fr' }) =>
         call<TriageSuggestion>('POST', '/assist/triage', input),
     },
@@ -779,6 +790,9 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       reportProblem: (id: string, reason: DisputeReason, details: string) => call<Dispute>('POST', `/jobs/${id}/disputes`, { reason, details }),
       messages: (id: string, after?: number) => call<ChatThread>('GET', `/jobs/${id}/messages${after ? `?after=${after}` : ''}`),
       sendMessage: (id: string, body: string) => call<ChatMessage>('POST', `/jobs/${id}/messages`, { body }),
+      /** Report the other person on the job to Eze-Tech, and optionally block them (never matched again, chat closed). */
+      reportPerson: (id: string, input: { reason: ReportReason; details?: string; block?: boolean }) =>
+        call<{ reported: boolean; blocked: boolean }>('POST', `/jobs/${id}/report-person`, input),
     },
     me: {
       get: () => call<MyProfile>('GET', '/me'),

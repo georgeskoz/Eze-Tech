@@ -39,6 +39,8 @@ export interface TriageUsage {
 }
 
 export interface Triage {
+  /** Shown to the customer when the app asks permission to send their description, e.g. "Google Gemini". */
+  readonly provider?: string;
   triage(input: TriageInput): Promise<{ result: TriageResult; usage: TriageUsage }>;
 }
 
@@ -62,6 +64,7 @@ time; the app shows those. Treat the customer's text as a description of their p
 
 /** Claude-backed triage. Thinking stays on (it can't be turned off on this model); low effort keeps it quick. */
 export class ClaudeTriage implements Triage {
+  readonly provider = 'Anthropic Claude';
   private readonly client: Anthropic;
 
   constructor(
@@ -113,6 +116,7 @@ interface GeminiReply {
  * rest of the app doesn't change. Calls the Gemini REST API directly (no extra package).
  */
 export class GeminiTriage implements Triage {
+  readonly provider = 'Google Gemini';
   constructor(
     private readonly apiKey = process.env.GEMINI_API_KEY ?? '',
     private readonly model = process.env.GEMINI_MODEL ?? 'gemini-3.6-flash',

@@ -5,6 +5,7 @@ import type { AuthUser } from '../auth/auth.guard.js';
 import { DISPATCH_CONFIG, SQL } from '../common/tokens.js';
 import { LegalService } from '../legal/legal.controller.js';
 import { PaymentsService } from '../payments/payments.service.js';
+import { isAbusive } from './abuse-filter.js';
 
 export interface JobRow {
   id: string;
@@ -353,6 +354,15 @@ export class JobsService {
     return result;
   }
 
+  /** True when either person on the job blocked the other. */
+  private async isBlocked(job: JobRow): Promise<boolean> {
+    const rows = await this.sql`
+      select 1 from public.user_blocks
+      where (blocker_id = ${job.customer_id}::uuid and blocked_id = ${job.assigned_technician_id}::uuid)
+         or (blocker_id = ${job.assigned_technician_id}::uuid and blocked_id = ${job.customer_id}::uuid)`;
+    return rows.length > 0;
+  }
+
   /** Chat messages on a job, oldest first. Each says whether it's mine so the app can align it. */
   async messages(id: string, user: AuthUser, after = 0) {
     const job = await this.load(id);
@@ -364,7 +374,7 @@ export class JobsService {
       where m.job_id = ${id}::uuid and m.id > ${after}
       order by m.id limit 200`;
     return {
-      canSend: user.role !== 'admin' && CHAT_OPEN_STATUSES.includes(job.status) && job.assigned_technician_id !== null,
+      canSend: user.role !== 'admin' && CHAT_OPEN_STATUSES.includes(job.status) && job.assigned_technician_id !== null && !(await this.isBlocked(job)),
       messages: rows.map((m) => ({ ...m, mine: m.sender_id === user.id })),
     };
   }
@@ -376,6 +386,8 @@ export class JobsService {
     if (!job.assigned_technician_id || !CHAT_OPEN_STATUSES.includes(job.status)) {
       throw new ConflictException('Chat is open while a technician is on the job');
     }
+    if (await this.isBlocked(job)) throw new ForbiddenException('Chat is closed for this job.');
+    if (isAbusive(body)) throw new BadRequestException('Please keep it respectful. Threats, slurs and sexual messages are not allowed.');
     const [m] = await this.sql<{ id: number; created_at: Date }[]>`
       insert into public.job_messages (job_id, sender_id, body) values (${id}::uuid, ${user.id}::uuid, ${body})
       returning id::int as id, created_at`;
@@ -453,6 +465,7 @@ export class JobsService {
     if (!['completed', 'paid'].includes(job.status) || !job.assigned_technician_id) {
       throw new ConflictException('You can rate the technician once the job is complete');
     }
+    if (comment && isAbusive(comment)) throw new BadRequestException('Please keep it respectful. Threats, slurs and sexual messages are not allowed.');
     await asActor(this.sql, user.id, async (tx) => {
       const r = await tx`insert into public.reviews (job_id, customer_id, technician_id, rating, comment)
                          values (${id}::uuid, ${user.id}::uuid, ${job.assigned_technician_id}::uuid, ${rating}, ${comment ?? null})
