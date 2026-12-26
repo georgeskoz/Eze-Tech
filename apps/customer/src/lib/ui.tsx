@@ -380,7 +380,7 @@ export function Choice({ label, detail, right, selected, onPress, multi, icon }:
 }
 
 /** Top of a step: round back button, title and a grey line under it ("Computers › Desktop"). */
-export function TopBar({ title, subtitle, onBack, back = true, middle }: { title: string; subtitle?: string; onBack?: () => void; /** false on the main tabs, which have nowhere to go back to. */ back?: boolean; /** Shown between the button and the title, e.g. a photo. */ middle?: ReactNode }) {
+export function TopBar({ title, subtitle, onBack, back = true, middle, right }: { /** At the far right, e.g. a button. */ right?: ReactNode; title: string; subtitle?: string; onBack?: () => void; /** false on the main tabs, which have nowhere to go back to. */ back?: boolean; /** Shown between the button and the title, e.g. a photo. */ middle?: ReactNode }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 22, paddingTop: 10, paddingBottom: 12 }}>
       {back ? <Pressable
@@ -396,6 +396,7 @@ export function TopBar({ title, subtitle, onBack, back = true, middle }: { title
         <Text accessibilityRole="header" numberOfLines={2} style={{ fontSize: 22, fontWeight: '800', color: UI.ink }}>{title}</Text>
         {subtitle ? <Text numberOfLines={1} style={{ fontSize: 15, color: UI.muted }}>{subtitle}</Text> : null}
       </View>
+      {right}
     </View>
   );
 }

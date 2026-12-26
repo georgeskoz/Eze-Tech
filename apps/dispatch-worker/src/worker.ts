@@ -1,4 +1,5 @@
 import { dispatchNext, expireOffers, findStalledAutoJobs, type DispatchConfig, type Sql } from '@eze/db';
+import { playDemo } from './demo.js';
 import type { JobEvent, JobMessageEvent, Notifier } from './notifier.js';
 
 export interface WorkerOptions {
@@ -11,6 +12,7 @@ export interface WorkerOptions {
  *  - LISTEN eze_dispatch: a job started searching or a tech declined -> ring the next best tech now.
  *  - every tick: expire rings past their 30 seconds -> ring the next tech.
  *  - every few ticks: sweep auto jobs still searching (missed notifications, techs that just came online).
+ *  - every tick: play the technician for the store reviewers' demo accounts (demo.ts).
  *  - LISTEN eze_job_event: every job status change -> push the technician (ring) or the customer (updates).
  *  - LISTEN eze_job_message: chat message -> push the other person.
  * Several workers can run at once: create_job_offer only succeeds while the job is 'searching'.
@@ -52,6 +54,7 @@ export class DispatchWorker {
         const stalled = await findStalledAutoJobs(this.sql);
         await Promise.all(stalled.map((id) => this.handle(id)));
       }
+      await playDemo(this.sql);
     } catch (err) {
       console.error(JSON.stringify({ evt: 'tick_error', message: (err as Error).message }));
     }

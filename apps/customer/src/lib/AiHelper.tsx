@@ -1,9 +1,13 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { TriageSuggestion } from '@eze/client';
 import { ApiError, BRAND, formatPrice, i18n, t } from '@eze/client';
-import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Linking, Text, View } from 'react-native';
 import { api } from '@/lib/supabase';
 import { Body, Button, Field } from '@/lib/ui';
+
+/** The provider the customer agreed to. A different provider means asking again. */
+const CONSENT_KEY = 'eze.ai.consent';
 
 interface Props {
   where: { lat: number; lng: number; countryCode?: string } | null;
@@ -21,6 +25,26 @@ export function AiHelper({ where, onBook }: Props) {
   const [result, setResult] = useState<TriageSuggestion | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [fixed, setFixed] = useState(false);
+  const [ai, setAi] = useState<{ enabled: boolean; provider: string | null } | null>(null);
+  const [agreedTo, setAgreedTo] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.assist.info().then(setAi).catch(() => setAi({ enabled: false, provider: null }));
+    AsyncStorage.getItem(CONSENT_KEY).then(setAgreedTo).catch(() => {});
+  }, []);
+  const provider = ai?.provider ?? 'AI';
+  const agreed = agreedTo === provider;
+
+  async function agree(yes: boolean) {
+    setAgreedTo(yes ? provider : null);
+    setResult(null);
+    await (yes ? AsyncStorage.setItem(CONSENT_KEY, provider) : AsyncStorage.removeItem(CONSENT_KEY)).catch(() => {});
+  }
+  async function openPrivacy() {
+    const docs = await api.legal.current('customer', i18n.get()).catch(() => []);
+    const url = docs.find((d) => d.kind === 'privacy')?.url;
+    if (url) await Linking.openURL(url);
+  }
 
   async function ask() {
     if (!where || text.trim().length < 10) return setNote(t('Tell us a little more about the problem (a sentence is enough).'));
@@ -34,6 +58,23 @@ export function AiHelper({ where, onBook }: Props) {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (!ai) return null;
+  // No AI on the server: no dead end, just the normal way to book.
+  if (!ai.enabled) return <Button label={t('Choose a service myself')} onPress={() => onBook(null, '')} />;
+
+  // Nothing is sent to the AI company before the customer agrees (and they can change their mind below).
+  if (!agreed) {
+    return (
+      <View style={{ backgroundColor: BRAND.surface, borderRadius: 16, padding: 16, gap: 12, borderWidth: 1, borderColor: '#E5E5E0' }}>
+        <Text style={{ fontSize: 17, fontWeight: '700' }}>{t('Use the AI helper?')}</Text>
+        <Body>{t('To suggest fixes, we send the problem you type, your city and your language to {provider}, an outside AI service. Your name, phone number, email and address are not sent, so please do not type them.', { provider })}</Body>
+        <Button label={t('Agree and continue')} onPress={() => void agree(true)} />
+        <Button label={t('No thanks, choose a service myself')} variant="secondary" onPress={() => onBook(null, '')} />
+        <Button label={t('Read the privacy policy')} variant="ghost" onPress={() => void openPrivacy()} />
+      </View>
+    );
   }
 
   if (fixed) {
@@ -78,6 +119,7 @@ export function AiHelper({ where, onBook }: Props) {
           <Body muted>{t('Suggestions by AI. They can be wrong; a technician will confirm.')}</Body>
         </>
       )}
+      <Button label={t('Stop using the AI helper')} variant="ghost" onPress={() => void agree(false)} />
     </View>
   );
 }

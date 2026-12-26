@@ -568,6 +568,73 @@ describe.skipIf(!url)('API', () => {
     expect((await sql`select count(*)::int as n from audit_log where entity = 'customer' and entity_id = ${ids.other}`)[0]!.n).toBe(2);
   });
 
+  it('chat safety: abusive messages are refused, a report opens an urgent case, a block closes the chat and stops matching', async () => {
+    const s = app.getHttpServer();
+    const [{ id: jobId }] = await sql<{ id: string }[]>`
+      insert into jobs (customer_id, title, location, status, match_mode, assigned_technician_id, price_cents, currency)
+      values (${ids.other}, 'Chat safety', 'SRID=4326;POINT(-73.5674 45.5019)'::geography, 'accepted', 'customer_pick', ${ids.tech}, 9900, 'cad') returning id`;
+    const say = async (who: keyof typeof ids, body: string) => request(s).post(`/jobs/${jobId}/messages`).set(await auth(who)).send({ body });
+    expect((await say('tech', 'I will KILL you!')).status).toBe(400);
+    expect((await say('tech', 'Va te faire foutre')).status).toBe(400);
+    expect((await say('tech', 'The update will kill your old printer driver, that is fine')).status).toBe(201);
+
+    const report = async (who: keyof typeof ids, body: object) => request(s).post(`/jobs/${jobId}/report-person`).set(await auth(who)).send(body);
+    expect((await report('customer', { reason: 'abuse' })).status).toBe(404); // not their job
+    expect((await report('other', { reason: 'nope' })).status).toBe(400);
+    expect((await report('other', { reason: 'scam', details: 'Asked for cash' })).body).toEqual({ reported: true, blocked: false });
+    expect((await say('other', 'ok')).status).toBe(201); // a report alone leaves the chat open
+    expect((await report('other', { reason: 'abuse', block: true })).body).toEqual({ reported: true, blocked: true });
+    for (const who of ['other', 'tech'] as const) {
+      expect((await say(who, 'hello')).status).toBe(403);
+      expect((await request(s).get(`/jobs/${jobId}/messages`).set(await auth(who)).expect(200)).body.canSend).toBe(false);
+    }
+    const cases = await request(s).get('/admin/cases?q=Chat report').set(await auth('admin')).expect(200);
+    expect(cases.body).toEqual([expect.objectContaining({ subject: 'Chat report: technician', priority: 'urgent', job_id: jobId })]);
+    const one = await request(s).get(`/admin/cases/${cases.body[0].id}`).set(await auth('admin')).expect(200);
+    expect(one.body.events.map((e: { kind: string }) => e.kind)).toEqual(['opened', 'note']);
+    expect(one.body.events[0].body).toContain('Asked for cash');
+
+    // Never matched again, in either direction; other customers still see the technician.
+    await sql`update jobs set status = 'cancelled' where id = ${jobId}`;
+    await sql`update technicians set is_online = true, last_location_at = now(), last_location = 'SRID=4326;POINT(-73.5675 45.5020)'::geography where id = ${ids.tech}`;
+    const seen = async (customer: string) => {
+      const [j] = await sql<{ id: string }[]>`insert into jobs (customer_id, title, location, status, match_mode)
+        values (${customer}, 'Match', 'SRID=4326;POINT(-73.5674 45.5019)'::geography, 'draft', 'customer_pick') returning id`;
+      const rows = await sql<{ id: string }[]>`select technician_id as id from find_candidate_technicians(${j!.id}::uuid)`;
+      return rows.map((r) => r.id);
+    };
+    expect(await seen(ids.customer)).toContain(ids.tech);
+    expect(await seen(ids.other)).not.toContain(ids.tech);
+    await sql`delete from user_blocks`;
+    expect(await seen(ids.other)).toContain(ids.tech);
+
+    // Demo (store reviewer) accounts only meet each other.
+    await sql`update profiles set is_demo = true where id = ${ids.tech}`;
+    expect(await seen(ids.customer)).not.toContain(ids.tech);
+    await sql`update profiles set is_demo = true where id = ${ids.other}`;
+    expect(await seen(ids.other)).toEqual([ids.tech]);
+    await sql`update profiles set is_demo = false`;
+    await sql`delete from jobs where title = 'Match'`;
+    await sql`delete from support_cases where job_id = ${jobId}`;
+  });
+
+  it('public pages: privacy, terms and support in both languages, never with TODO placeholders', async () => {
+    const s = app.getHttpServer();
+    const docs = await request(s).get('/legal/current?audience=customer&language=fr').expect(200);
+    expect(docs.body.map((d: { url: string }) => d.url).sort()).toEqual(['https://eze-api.onrender.com/pages/privacy?lang=fr', 'https://eze-api.onrender.com/pages/terms-customers?lang=fr']);
+    for (const page of ['privacy', 'terms-customers', 'terms-technicians', 'support']) {
+      for (const lang of ['en', 'fr']) {
+        const r = await request(s).get(`/pages/${page}?lang=${lang}`).expect(200).expect('Content-Type', /text\/html/);
+        expect(r.text).toContain(`<html lang="${lang}">`);
+        expect(r.text).not.toMatch(/TODO|TBD|\{\w+\}|\*\*/);
+      }
+    }
+    await sql`update platform_settings set value = '"Test <Co> Inc."'::jsonb where key = 'company_legal_name'`;
+    expect((await request(s).get('/pages/privacy').expect(200)).text).toContain('Test &lt;Co&gt; Inc.');
+    await request(s).get('/pages/toString').expect(404);
+    expect((await request(s).get('/assist/info').expect(200)).body).toEqual({ enabled: true, provider: null });
+  });
+
   it('report a problem after a job; admin decides and records a refund', async () => {
     const s = app.getHttpServer();
     const [{ id: jobId }] = await sql<{ id: string }[]>`

@@ -1,8 +1,8 @@
-import { BadRequestException, Body, Controller, HttpException, HttpStatus, Inject, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpException, HttpStatus, Inject, Post } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Sql } from '@eze/db';
 import { z } from 'zod';
-import { CurrentUser, Roles, type AuthUser } from '../auth/auth.guard.js';
+import { CurrentUser, Public, Roles, type AuthUser } from '../auth/auth.guard.js';
 import { AI_TRIAGE, SQL } from '../common/tokens.js';
 import { parse } from '../common/zod.js';
 import { JobsService } from '../jobs/jobs.service.js';
@@ -26,7 +26,7 @@ function unavailable() {
 
 /**
  * AI helper shown before booking: suggests safe things to try, the matching service and on-site vs remote.
- * The customer's text goes to Claude and is not logged or stored here (only the short summary, if they book).
+ * The customer's text goes to the AI provider (only after they agreed in the app) and is not logged or stored here (only the short summary, if they book).
  */
 @Controller('assist')
 export class AssistController {
@@ -35,6 +35,13 @@ export class AssistController {
     @Inject(JobsService) private readonly jobs: JobsService,
     @Inject(AI_TRIAGE) private readonly ai: Triage | null,
   ) {}
+
+  /** Whether the helper is on, and which company's AI it uses: the app names it when asking permission. */
+  @Get('info')
+  @Public()
+  info() {
+    return { enabled: !!this.ai, provider: this.ai?.provider ?? null };
+  }
 
   @Post('triage')
   @Roles('customer')
